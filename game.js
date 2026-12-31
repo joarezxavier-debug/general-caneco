@@ -1,0 +1,146 @@
+// Regras do General. Funções puras: recebem um jogo e devolvem outro, sem tocar na tela.
+
+export const MAX_PLAYERS = 8;
+export const NUMBERS = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6'];
+export const DEFAULT_RULES = {
+  seguida: [20, 25],
+  full: [30, 35],
+  quadra: [40, 45],
+  general: 50,
+  bocaVence: true, // false: General de boca vale 100
+  duplo: false,
+};
+export const BOCA_POINTS = 100;
+export const DUPLO_POINTS = 100;
+
+export const houses = (rules) =>
+  [...NUMBERS, 'seguida', 'full', 'quadra', 'general', ...(rules.duplo ? ['duplo'] : [])];
+
+export const isNumber = (house) => NUMBERS.includes(house);
+
+/** Resultados possíveis de uma casa, sem contar o risco (0). */
+export function options(rules, house) {
+  if (isNumber(house)) {
+    const face = Number(house[1]);
+    return [1, 2, 3, 4, 5].map((count) => ({ points: face * count, count }));
+  }
+  if (house === 'general') {
+    const list = [{ points: rules.general }];
+    if (!rules.bocaVence) list.push({ points: BOCA_POINTS, boca: true });
+    return list;
+  }
+  if (house === 'duplo') return [{ points: DUPLO_POINTS }];
+  const [normal, boca] = rules[house];
+  return [{ points: normal }, { points: boca, boca: true }];
+}
+
+export const total = (player) => Object.values(player.scores).reduce((a, b) => a + b, 0);
+export const isFilled = (player, house) => player.scores[house] !== undefined;
+export const openHouses = (game, player) => houses(game.rules).filter((h) => !isFilled(player, h));
+export const active = (game) => game.players.filter((p) => !p.out);
+export const current = (game) => game.players[game.turn];
+/** O General duplo só pontua depois do General; antes disso só pode ser riscado. */
+export const canScore = (player, house) => house !== 'duplo' || player.scores.general > 0;
+
+export function newGame(players, rules = DEFAULT_RULES) {
+  if (players.length < 2 || players.length > MAX_PLAYERS) throw new Error('São de 2 a 8 jogadores');
+  return {
+    rules: structuredClone(rules),
+    players: players.map(({ id, name, monster }) => ({ id, name, monster, scores: {}, out: false })),
+    turn: 0,
+    ended: false,
+    bocaWinner: null,
+    history: [],
+  };
+}
+
+function change(game, edit) {
+  const next = structuredClone(game);
+  const { history, ...snapshot } = structuredClone(game);
+  next.history.push(snapshot);
+  edit(next);
+  return next;
+}
+
+function advance(game) {
+  const n = game.players.length;
+  if (active(game).length < 2) { game.ended = true; return; }
+  for (let step = 1; step <= n; step++) {
+    const i = (game.turn + step) % n;
+    const p = game.players[i];
+    if (!p.out && openHouses(game, p).length) { game.turn = i; return; }
+  }
+  game.ended = true;
+}
+
+function checkPoints(rules, player, house, points) {
+  if (!houses(rules).includes(house)) throw new Error('Casa inexistente');
+  if (points === 0) return;
+  if (!options(rules, house).some((o) => o.points === points)) throw new Error('Pontuação inválida');
+  if (!canScore(player, house)) throw new Error('Marque o General antes do General duplo');
+}
+
+/** Marca a casa do jogador da vez e passa a vez. Pontos 0 = riscar. */
+export function mark(game, house, points) {
+  if (game.ended) throw new Error('A partida acabou');
+  if (isFilled(current(game), house)) throw new Error('Casa já marcada');
+  checkPoints(game.rules, current(game), house, points);
+  return change(game, (g) => {
+    current(g).scores[house] = points;
+    advance(g);
+  });
+}
+
+export function winByBoca(game) {
+  if (game.ended || !game.rules.bocaVence) throw new Error('General de boca não vence agora');
+  return change(game, (g) => {
+    g.bocaWinner = current(g).id;
+    g.ended = true;
+  });
+}
+
+/** Corrige uma casa já marcada; `to` diferente de `from` muda a marcação de casa. A vez não muda. */
+export function correct(game, playerId, from, to, points) {
+  const player = game.players.find((p) => p.id === playerId);
+  if (!player || !isFilled(player, from)) throw new Error('Nada para corrigir');
+  if (to !== from && isFilled(player, to)) throw new Error('Casa já marcada');
+  const after = structuredClone(player);
+  delete after.scores[from];
+  checkPoints(game.rules, to === 'general' ? player : after, to, points);
+  after.scores[to] = points;
+  if (after.scores.duplo > 0 && !(after.scores.general > 0)) {
+    throw new Error('Corrija primeiro o General duplo');
+  }
+  return change(game, (g) => {
+    g.players.find((p) => p.id === playerId).scores = after.scores;
+  });
+}
+
+export function leave(game, playerId) {
+  return change(game, (g) => {
+    const i = g.players.findIndex((p) => p.id === playerId);
+    g.players[i].out = true;
+    if (g.ended) return;
+    if (i === g.turn || active(g).length < 2) advance(g);
+  });
+}
+
+export function undo(game) {
+  if (!game.history.length) return game;
+  const history = game.history.slice();
+  return { ...history.pop(), history };
+}
+
+/** Classificação com empates: [{ player, points, place }]. Quem saiu não entra. */
+export function ranking(game) {
+  const list = active(game).map((player) => ({ player, points: total(player) }));
+  const champion = (x) => x.player.id === game.bocaWinner;
+  list.sort((a, b) => champion(b) - champion(a) || b.points - a.points);
+  list.forEach((x, i) => {
+    const prev = list[i - 1];
+    x.place = prev && !champion(prev) && prev.points === x.points ? prev.place : i + 1;
+  });
+  return list;
+}
+
+export const winners = (game) => (game.ended ? ranking(game).filter((x) => x.place === 1).map((x) => x.player) : []);

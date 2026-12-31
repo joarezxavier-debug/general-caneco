@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as G from '../game.js';
+
+const people = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `J${i}`, monster: i }));
+const rules = (extra = {}) => ({ ...G.DEFAULT_RULES, ...extra });
+const playAll = (g, points) => {
+  while (!g.ended) {
+    const h = G.openHouses(g, G.current(g))[0];
+    g = G.mark(g, h, points(g, h));
+  }
+  return g;
+};
+
+test('aceita só de 2 a 8 jogadores', () => {
+  assert.throws(() => G.newGame(people(1)));
+  assert.throws(() => G.newGame(people(9)));
+  assert.equal(G.newGame(people(8)).players.length, 8);
+});
+
+test('valores de cada casa', () => {
+  const pts = (h, r = rules()) => G.options(r, h).map((o) => o.points);
+  assert.deepEqual(pts('n4'), [4, 8, 12, 16, 20]);
+  assert.deepEqual(pts('seguida'), [20, 25]);
+  assert.deepEqual(pts('full'), [30, 35]);
+  assert.deepEqual(pts('quadra'), [40, 45]);
+  assert.deepEqual(pts('general'), [50]);
+  assert.deepEqual(pts('general', rules({ bocaVence: false })), [50, 100]);
+});
+
+test('marcar soma e passa a vez; recusa valor impossível', () => {
+  let g = G.newGame(people(2));
+  assert.throws(() => G.mark(g, 'n4', 5));
+  g = G.mark(g, 'n4', 12);
+  assert.equal(G.total(g.players[0]), 12);
+  assert.equal(g.turn, 1);
+  g = G.mark(g, 'full', 0);
+  assert.throws(() => G.mark(g, 'n4', 4), /já marcada/);
+});
+
+test('partida de 8 jogadores termina em 80 marcações e empate divide a vitória', () => {
+  const g = playAll(G.newGame(people(8)), (_, h) => G.options(rules(), h)[0].points);
+  assert.equal(g.history.length, 80);
+  assert.equal(G.winners(g).length, 8);
+});
+
+test('colocações com empate no meio', () => {
+  const g = G.newGame(people(4));
+  [50, 20, 20, 5].forEach((v, i) => { g.players[i].scores = { x: v }; });
+  assert.deepEqual(G.ranking(g).map((x) => x.place), [1, 2, 2, 4]);
+});
+
+test('General de boca vence mesmo com menos pontos, e pode ser desfeito', () => {
+  let g = G.mark(G.newGame(people(2)), 'general', 50);
+  const before = g;
+  g = G.winByBoca(g);
+  assert.deepEqual(G.winners(g).map((p) => p.id), ['p1']);
+  assert.deepEqual(G.undo(g), before);
+  assert.throws(() => G.winByBoca(G.newGame(people(2), rules({ bocaVence: false }))));
+});
+
+test('General duplo só pontua depois do General', () => {
+  let g = G.newGame(people(2), rules({ duplo: true }));
+  assert.throws(() => G.mark(g, 'duplo', 100));
+  assert.equal(G.mark(g, 'duplo', 0).players[0].scores.duplo, 0);
+  g = G.mark(G.mark(g, 'general', 50), 'n1', 1);
+  g = G.mark(g, 'duplo', 100);
+  assert.equal(G.total(g.players[0]), 150);
+  assert.throws(() => G.correct(g, 'p0', 'general', 'general', 0), /duplo/);
+});
+
+test('corrigir valor ou casa não muda a vez', () => {
+  let g = G.mark(G.newGame(people(2)), 'n4', 12);
+  g = G.correct(g, 'p0', 'n4', 'n4', 16);
+  assert.equal(G.total(g.players[0]), 16);
+  g = G.correct(g, 'p0', 'n4', 'n3', 9);
+  assert.deepEqual(g.players[0].scores, { n3: 9 });
+  assert.equal(g.turn, 1);
+});
+
+test('corrigir depois do fim refaz a classificação', () => {
+  let g = playAll(G.newGame(people(2)), () => 0);
+  g = G.correct(g, 'p1', 'n6', 'n6', 30);
+  assert.deepEqual(G.winners(g).map((p) => p.id), ['p1']);
+});
+
+test('quem sai é pulado e não vence; sobrar um encerra', () => {
+  let g = G.mark(G.newGame(people(3)), 'general', 50);
+  g = G.leave(g, 'p1');
+  assert.equal(g.turn, 2);
+  g = G.mark(g, 'n1', 1);
+  assert.equal(g.turn, 0);
+  g = G.leave(g, 'p0');
+  assert.equal(g.ended, true);
+  assert.deepEqual(G.winners(g).map((p) => p.id), ['p2']);
+});
+
+test('desfazer tudo volta ao início', () => {
+  const start = G.newGame(people(3));
+  let g = playAll(start, () => 0);
+  while (g.history.length) g = G.undo(g);
+  assert.deepEqual(g, start);
+});

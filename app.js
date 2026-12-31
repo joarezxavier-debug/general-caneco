@@ -1,0 +1,371 @@
+import * as G from './game.js';
+import { MONSTERS, monster } from './monsters.js';
+
+/* ---------- dados no aparelho ---------- */
+const read = (key, fallback) => {
+  try { return JSON.parse(localStorage.getItem(`general.${key}`)) ?? fallback; } catch { return fallback; }
+};
+const write = (key, value) => {
+  try { localStorage.setItem(`general.${key}`, JSON.stringify(value)); } catch { /* navegação privada: joga sem salvar */ }
+};
+
+let game = read('game', null);
+let roster = read('roster', []); // { id, name, monster, wins }
+let lineup = read('lineup', []); // ids, na ordem de jogar
+let rules = { ...G.DEFAULT_RULES, ...read('rules', {}) };
+let muted = read('muted', false);
+let board = false; // placar completo aberto
+let sheet = null;
+let installEvent = null;
+
+const save = () => {
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules', rules); write('muted', muted);
+};
+
+/* ---------- utilidades ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const byId = (id) => roster.find((p) => p.id === id);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const tint = (m) => `style="--t:${MONSTERS[m].t}"`;
+const NAMES = { seguida: 'Seguida', full: 'Full', quadra: 'Quadra', general: 'General', duplo: 'General duplo' };
+const SHORT = { seguida: 'Seg.', full: 'Full', quadra: 'Quad.', general: 'Gen.', duplo: 'Duplo' };
+const houseName = (h) => NAMES[h] || `Casa do ${h[1]}`;
+const EXAMPLE = { seguida: [1, 2, 3, 4, 5], full: [3, 3, 3, 5, 5], quadra: [4, 4, 4, 4, 2], general: [6, 6, 6, 6, 6], duplo: [6, 6, 6, 6, 6] };
+const HELP = {
+  seguida: 'Cinco números em ordem: 1 a 5 ou 2 a 6.',
+  full: 'Três dados iguais e mais dois iguais.',
+  quadra: 'Quatro dados iguais.',
+  general: 'Os cinco dados iguais.',
+  duplo: 'Cinco dados iguais pela segunda vez.',
+};
+const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const die = (n) => `<i><svg class="die" viewBox="0 0 60 60" aria-hidden="true"><rect x="2" y="2" width="56" height="56" rx="13" fill="#fff" stroke="#2a1714" stroke-width="4"/>${PIPS[n].map((p) => `<circle cx="${15 + (p % 3) * 15}" cy="${15 + Math.floor(p / 3) * 15}" r="6" fill="${Number(n) === 1 ? '#d62f2b' : '#2a1714'}"/>`).join('')}</svg></i>`;
+const dice = (list) => `<span class="dice">${list.map(die).join('')}</span>`;
+const face = (m, mood) => `<i>${monster(m, mood)}</i>`;
+const icon = (d) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICON = {
+  undo: icon('M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-3'),
+  close: icon('M6 6l12 12M18 6L6 18'),
+  menu: icon('M4 7h16M4 12h16M4 17h16'),
+};
+
+/* ---------- som ---------- */
+let audio;
+function notes(list, type = 'triangle') {
+  if (muted) return;
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    list.forEach((f, i) => {
+      const o = audio.createOscillator(); const g = audio.createGain();
+      const t = audio.currentTime + i * 0.09;
+      o.type = type; o.frequency.value = f;
+      g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.22);
+    });
+  } catch { /* sem áudio */ }
+}
+const SOUND = {
+  mark: () => notes([523, 659]), big: () => notes([523, 659, 784, 1047]),
+  sad: () => notes([330, 247], 'sine'), win: () => notes([523, 523, 659, 784, 659, 784, 1047]), undo: () => notes([440, 349]),
+};
+
+function pop(html, cls = '') {
+  $('#cheer').innerHTML = `<div class="pop ${cls}">${html}</div>`;
+  $('.pop').addEventListener('animationend', (e) => e.target.remove());
+}
+const say = (text) => { $('#live').textContent = text; };
+function confetti() {
+  const colors = MONSTERS.map((m) => m.c);
+  $('#cheer').innerHTML = Array.from({ length: 46 }, (_, i) =>
+    `<div class="conf" style="left:${Math.random() * 100}%;background:${colors[i % 12]};--x:${Math.random() * 120 - 60}px;animation-delay:${Math.random()}s"></div>`).join('');
+  setTimeout(() => $('#cheer').querySelectorAll('.conf').forEach((e) => e.remove()), 4200);
+}
+
+/* ---------- telas ---------- */
+const HERO = (() => {
+  const at = (m, x, y, s, r = 0) => `<g transform="translate(${x} ${y}) rotate(${r})"><svg width="${s}" height="${s}" viewBox="0 0 100 100" overflow="visible">${monster(m, 'happy')}</svg></g>`;
+  const d = (n, x, y, s, r) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="4" y="7" width="${s}" height="${s}" rx="${s / 4}" fill="#8f1d22"/><svg width="${s}" height="${s}">${die(n).replace(/<\/?i>/g, '')}</svg></g>`;
+  return `<div class="hero"><svg viewBox="0 0 400 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <path d="M-400 0H800V240H-400z" fill="#d62f2b"/><path d="M-400 178Q200 140 800 178V240H-400z" fill="#a82228"/>
+  ${at(6, 18, 78, 92, -6)}${at(4, 292, 70, 98, 6)}
+  <g transform="rotate(-9 200 130)"><ellipse cx="206" cy="212" rx="70" ry="11" fill="#7d171d"/>
+  ${at(2, 160, 0, 88)}
+  <path d="M136 62H264L250 200Q200 220 150 200z" fill="#7a4323"/><path d="M136 62H212L204 212Q172 211 150 200z" fill="#a5633a"/>
+  <path d="M130 56Q200 80 270 56L268 80Q200 102 132 80z" fill="#c98552"/><path d="M143 152Q200 172 256 152L254 166Q200 186 145 166z" fill="#ffc629"/>
+  <path d="M146 92Q200 110 256 92" fill="none" stroke="#ffe2b5" stroke-width="3" stroke-dasharray="7 6"/></g>
+  ${d(5, 94, 180, 44, -14)}${d(1, 268, 176, 40, 18)}${d(6, 330, 188, 36, -8)}
+  </svg></div>`;
+})();
+
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+function installHint() {
+  if (standalone()) return '';
+  if (installEvent) return '<div class="hint">Instale o jogo para abrir sem internet e guardar melhor as vitórias.<button class="btn" data-act="install">Instalar no celular</button></div>';
+  if (isIOS) return '<div class="hint">No iPhone, toque em Compartilhar e depois em "Adicionar à Tela de Início". Sem isso, o Safari pode apagar as vitórias depois de uns dias sem jogar. Os dados não passam do Safari para o app, então instale antes de cadastrar todo mundo.</div>';
+  return '';
+}
+
+const wins = (n) => (n ? `${n} vitória${n > 1 ? 's' : ''}` : 'estreante');
+
+function homeView() {
+  const people = lineup.map(byId);
+  const known = roster.filter((p) => !lineup.includes(p.id));
+  const room = people.length < G.MAX_PLAYERS;
+  return `<div class="wrap home">${HERO}
+  <h1>General</h1><p class="lead">Quem vai jogar? De 2 a 8 pessoas.</p>
+  <div class="people">${people.map((p) => `<button class="person" ${tint(p.monster)} data-act="edit" data-id="${p.id}" aria-label="Mudar ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span><small>${wins(p.wins)}</small></button>`).join('')}
+  ${room ? '<button class="person add" data-act="add"><b>+</b>Jogador</button>' : ''}</div>
+  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button></div>
+  ${known.length && room ? `<section class="known"><h2>Já jogaram antes</h2><div class="chips">${known.map((p) => `<button class="chip" data-act="join" data-id="${p.id}">${face(p.monster)}<span>${esc(p.name)}<small>${wins(p.wins)}</small></span></button>`).join('')}</div></section>` : ''}
+  ${installHint()}</div>
+  <div class="bar"><div><button class="btn go" data-act="start" ${people.length < 2 ? 'disabled' : ''}>${people.length < 2 ? `Falta${people.length ? ' 1 jogador' : 'm 2 jogadores'}` : 'Jogar'}</button></div></div>`;
+}
+
+function houseButton(p, h) {
+  const v = p.scores[h];
+  const done = v !== undefined;
+  const cls = ['house', !G.isNumber(h) && 'wide', h === 'duplo' && 'full', done && 'done', v === 0 && 'zero'].filter(Boolean).join(' ');
+  const art = G.isNumber(h) ? die(h[1]) : `<span>${NAMES[h]}</span>${dice(EXAMPLE[h])}`;
+  const label = `${houseName(h)}, ${done ? (v ? `${v} pontos` : 'riscada') : 'livre'}`;
+  return `<button class="${cls}" data-act="house" data-h="${h}" aria-label="${label}">${art}${done ? `<b>${v}</b>` : ''}</button>`;
+}
+
+function playView() {
+  const p = G.current(game);
+  const n = game.players.length;
+  return `<div class="wrap"><div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${game.players.map((q, i) =>
+    `<div class="mini ${i === game.turn ? 'now' : ''} ${q.out ? 'out' : ''}">${face(q.monster)}<span>${esc(q.name)}</span><b>${G.total(q)}</b></div>`).join('')}</div>
+  <div class="turn">${face(p.monster)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1></div><strong>${G.total(p)}<small>pontos</small></strong></div>
+  <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div>
+  ${game.rules.bocaVence ? '<button class="btn boca" data-act="boca">General de boca! Vence na hora</button>' : ''}</div>
+  <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="board">Placar</button><button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button></div></div>`;
+}
+
+function boardView() {
+  const ps = game.players;
+  const cls = (p) => (p.out ? 'class="gone"' : '');
+  return `<div class="wrap"><div class="top"><h2>Placar</h2><button class="btn" data-act="close-board">Voltar</button></div>
+  <table><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${cls(p)}><button data-act="player" data-id="${p.id}" aria-label="${esc(p.name)}, opções">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>
+  <tbody>${G.houses(game.rules).map((h) => `<tr><th>${G.isNumber(h) ? `${die(h[1])}<span class="sr">${houseName(h)}</span>` : SHORT[h]}</th>${ps.map((p) => {
+    const v = p.scores[h];
+    return `<td ${cls(p)}>${v === undefined ? '' : `<button class="${v ? '' : 'zero'}" ${tint(p.monster)} data-act="fix" data-id="${p.id}" data-h="${h}" aria-label="Corrigir ${houseName(h)} de ${esc(p.name)}: ${v}">${v}</button>`}</td>`;
+  }).join('')}</tr>`).join('')}</tbody>
+  <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${cls(p)}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
+  <p class="note">Errou? Toque no número para corrigir. Toque no monstrinho se alguém precisar sair.</p></div>
+  <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">Voltar</button></div></div>`;
+}
+
+function endView() {
+  const rank = G.ranking(game);
+  const champs = G.winners(game);
+  const names = new Intl.ListFormat('pt-BR').format(champs.map((p) => p.name));
+  const pod = rank.slice(0, 3);
+  const order = pod.length === 3 ? [pod[1], pod[0], pod[2]] : pod;
+  return `<div class="wrap end"><h1>${esc(names)} ${champs.length > 1 ? 'venceram!' : 'venceu!'}</h1>
+  <p>${game.bocaWinner ? 'Com um General de boca!' : champs.length > 1 ? 'Empate: vitória dividida.' : `Com ${rank[0].points} pontos.`}</p>
+  <div class="podium">${order.map((x) => `<div class="p${x.place}">${face(x.player.monster, x.place === 1 ? 'happy' : 'normal')}<span>${esc(x.player.name)}</span><p>${x.place}º<small>${x.points} pontos</small></p></div>`).join('')}</div>
+  <ol class="rank">${rank.slice(3).map((x) => `<li><b>${x.place}º</b>${face(x.player.monster)}<span>${esc(x.player.name)}</span><b>${x.points}</b></li>`).join('')}</ol>
+  <div class="row"><button class="btn" data-act="undo">${ICON.undo}Desfazer</button><button class="btn" data-act="board">Ver placar</button><button class="btn" data-act="finish">Mudar jogadores</button></div></div>
+  <div class="bar"><div><button class="btn go" data-act="rematch">Jogar de novo</button></div></div>`;
+}
+
+function render() {
+  const view = !game ? homeView : board ? boardView : game.ended ? endView : playView;
+  const color = !game ? '#ffc629' : board ? '#ffc629' : MONSTERS[(game.ended ? G.winners(game)[0] : G.current(game)).monster].t;
+  document.documentElement.style.setProperty('--bg', color);
+  $('meta[name=theme-color]').content = color;
+  $('#app').innerHTML = view();
+  renderSheet();
+  keepAwake();
+}
+
+/* ---------- folhas ---------- */
+const head = (title, text, m) => `<header>${m === undefined ? '' : face(m)}<div><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}</div><button class="x" data-act="close" aria-label="Fechar">${ICON.close}</button></header>`;
+
+const SHEETS = {
+  // Escolher o resultado de uma casa (marcação nova ou correção).
+  score({ id, h, from }) {
+    const p = game.players.find((q) => q.id === id);
+    const num = G.isNumber(h);
+    const free = G.canScore(p, h);
+    const title = from ? `Corrigir: ${houseName(h)}` : houseName(h);
+    const help = num ? `Quantos dados com o número ${h[1]}?` : free ? HELP[h] : 'Só vale depois de marcar o General.';
+    const opts = free ? G.options(game.rules, h).map((o) => `<button class="opt" ${tint(p.monster)} data-act="points" data-v="${o.points}" aria-label="${num ? `${o.count} dado${o.count > 1 ? 's' : ''}, ` : o.boca ? 'De boca, ' : ''}${o.points} pontos">${
+      num ? dice(Array(o.count).fill(h[1])) : `<span>${o.boca ? 'De boca<small>Saiu no primeiro lance</small>' : `${houseName(h)}<small>Marcação normal</small>`}</span>`}<b>${o.points}</b></button>`).join('') : '';
+    const boca = h === 'general' && !from && game.rules.bocaVence ? '<button class="btn boca" data-act="boca">Saiu de boca! Vence na hora</button>' : '';
+    const move = from && from === h && G.openHouses(game, p).length ? '<button class="btn" data-act="move">Era em outra casa</button>' : '';
+    return `${head(title, help, p.monster)}${opts}${boca}${move}<button class="btn danger scratch" data-act="scratch">Riscar (0)</button>`;
+  },
+  scratch: ({ h, id }) => `${head(`Riscar ${houseName(h)}?`, 'Essa casa vai valer 0 e não dá para usar de novo.')}<div>${sad(id)}</div><button class="btn danger" data-act="points" data-v="0">Sim, riscar</button><button class="btn" data-act="back">Não, voltar</button>`,
+  confirmFix: ({ from, h, v, id }) => {
+    const p = game.players.find((q) => q.id === id);
+    const old = p.scores[from];
+    return `${head('Trocar a marcação?', `${esc(p.name)}: ${houseName(from)} com ${old} vira ${houseName(h)} com ${v}.`, p.monster)}<button class="btn go" data-act="apply-fix">Sim, trocar</button><button class="btn" data-act="close">Não</button>`;
+  },
+  move: ({ id }) => {
+    const p = game.players.find((q) => q.id === id);
+    return `${head('Qual era a casa certa?', '', p.monster)}<div class="moves" ${tint(p.monster)}>${G.openHouses(game, p).map((h) => `<button class="btn" data-act="move-to" data-h="${h}">${houseName(h)}</button>`).join('')}</div>`;
+  },
+  boca: () => `${head('General de boca?', 'Cinco dados iguais no primeiro lance. A partida acaba agora.', G.current(game).monster)}<button class="btn go" data-act="boca-yes">Sim, ${esc(G.current(game).name)} venceu!</button><button class="btn" data-act="close">Não, voltar</button>`,
+  player: ({ id }) => {
+    const p = game.players.find((q) => q.id === id);
+    if (p.out) return `${head(esc(p.name), 'Saiu da partida. Para voltar, use Desfazer.', p.monster)}<button class="btn" data-act="close">Entendi</button>`;
+    const last = !game.ended && G.active(game).length === 2;
+    return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
+  },
+  menu: () => `${head('Menu')}<button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
+  quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
+  forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
+  person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
+    <label class="field">Nome<input id="name" name="name" maxlength="12" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(s.name)}"></label>
+    ${s.err ? `<p class="err" role="alert">${s.err}</p>` : ''}
+    <div class="pick" role="group" aria-label="Escolha o monstrinho">${MONSTERS.map((m, i) => `<button type="button" ${tint(i)} data-act="pick" data-m="${i}" aria-label="${m.name}" aria-pressed="${i === s.monster}" ${taken(s.id).has(i) ? 'disabled' : ''}>${monster(i, i === s.monster ? 'happy' : 'normal')}</button>`).join('')}</div>
+    <button class="btn go">Pronto</button>
+    ${s.id ? '<div class="row"><button type="button" class="btn" data-act="bench">Não vai jogar</button><button type="button" class="btn danger" data-act="forget">Apagar</button></div>' : ''}</form>`,
+  rules: () => {
+    const step = (k, i, v) => `<span class="step"><button data-act="step" data-k="${k}" data-i="${i}" data-by="-5" aria-label="Diminuir ${NAMES[k]}${i ? ' de boca' : ''}">−</button><span>${v}</span><button data-act="step" data-k="${k}" data-i="${i}" data-by="5" aria-label="Aumentar ${NAMES[k]}${i ? ' de boca' : ''}">+</button></span>`;
+    const row = (k, i, v) => `<div class="rule"><span>${NAMES[k]}${i ? ' de boca' : ''}</span>${step(k, i, v)}</div>`;
+    const sw = (k, title, text) => `<button class="rule switch" role="switch" aria-checked="${rules[k]}" data-act="toggle" data-k="${k}"><span>${title}<small>${text}</small></span></button>`;
+    return `${head('Regras', 'Combine antes de começar. Durante a partida elas não mudam.')}<div>${['seguida', 'full', 'quadra'].map((k) => row(k, 0, rules[k][0]) + row(k, 1, rules[k][1])).join('')}${row('general', 0, rules.general)}
+    ${sw('bocaVence', 'General de boca vence na hora', 'Se desligar, vale 100 pontos.')}${sw('duplo', 'General duplo', 'Uma casa a mais, de 100 pontos.')}</div>
+    <button class="btn go" data-act="close">Pronto</button><button class="btn" data-act="reset-rules">Voltar às regras comuns</button>`;
+  },
+};
+const sad = (id) => `<div style="width:120px;margin:auto">${monster(game.players.find((q) => q.id === id).monster, 'sad')}</div>`;
+const taken = (exceptId) => new Set(lineup.filter((id) => id !== exceptId).map((id) => byId(id).monster));
+const freeMonster = (id) => MONSTERS.findIndex((_, i) => !taken(id).has(i));
+
+function renderSheet() {
+  const d = $('#sheet');
+  if (!sheet) { if (d.open) d.close(); return; }
+  const top = d.scrollTop;
+  d.innerHTML = `<div class="sheet">${SHEETS[sheet.type](sheet)}</div>`;
+  if (!d.open) d.showModal();
+  d.scrollTop = sheet.keep ? top : 0;
+}
+const open = (type, data = {}) => { sheet = { type, ...data }; renderSheet(); };
+const close = () => { sheet = null; renderSheet(); };
+
+/* ---------- ações ---------- */
+function update(next) {
+  const justEnded = next.ended && !game.ended;
+  game = next;
+  sheet = null;
+  if (justEnded) board = false;
+  save(); render();
+  if (justEnded) { scrollTo(0, 0); SOUND.win(); confetti(); say('Fim da partida'); }
+  return justEnded;
+}
+
+function score(points) {
+  const { h, from, id } = sheet;
+  if (from) { open('confirmFix', { h, from, id, v: points }); return; }
+  const p = G.current(game);
+  if (update(G.mark(game, h, points))) return;
+  scrollTo(0, 0);
+  const big = points >= 20;
+  pop(`${face(p.monster, points ? 'happy' : 'sad')}${points ? `+${points}` : '0'}`);
+  (points === 0 ? SOUND.sad : big ? SOUND.big : SOUND.mark)();
+  say(`${p.name}: ${points} pontos. Agora é a vez de ${G.current(game).name}.`);
+}
+
+/** Grava as vitórias só ao sair da tela final, para que desfazer nunca conte em dobro. */
+function closeGame() {
+  if (game.ended) G.winners(game).forEach((w) => { const p = byId(w.id); if (p) p.wins++; });
+  game = null; board = false; sheet = null;
+  $('#cheer').innerHTML = '';
+}
+
+function start() {
+  game = G.newGame(lineup.map(byId), rules);
+  board = false; sheet = null;
+  navigator.storage?.persist?.().catch(() => {});
+  save(); render(); scrollTo(0, 0); SOUND.mark();
+}
+
+function submitPerson() {
+  const name = $('#name').value.trim().replace(/\s+/g, ' ');
+  const same = roster.find((p) => p.id !== sheet.id && p.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'));
+  sheet.name = name;
+  sheet.err = !name ? 'Escreva um nome.' : same ? (lineup.includes(same.id) ? 'Já tem alguém com esse nome.' : 'Esse nome já jogou antes. Escolha na lista ou use outro nome.') : '';
+  if (sheet.err) { renderSheet(); $('#name').focus(); return; }
+  if (sheet.id) Object.assign(byId(sheet.id), { name, monster: sheet.monster });
+  else {
+    const id = newId();
+    roster.push({ id, name, monster: sheet.monster, wins: 0 });
+    lineup.push(id);
+  }
+  sheet = null; save(); render();
+}
+
+const ACTIONS = {
+  close, back: () => open('score', sheet.prev),
+  add: () => { open('person', { name: '', monster: freeMonster() }); $('#name').focus(); },
+  edit: ({ id }) => open('person', { ...byId(id) }),
+  pick: ({ m }) => { sheet.name = $('#name').value; sheet.monster = Number(m); sheet.keep = true; renderSheet(); $(`[data-m="${m}"]`).focus(); },
+  bench: () => { lineup = lineup.filter((id) => id !== sheet.id); sheet = null; save(); render(); },
+  forget: () => open('forget', { id: sheet.id }),
+  'forget-yes': () => { const { id } = sheet; sheet = null; lineup = lineup.filter((x) => x !== id); roster = roster.filter((p) => p.id !== id); save(); render(); },
+  join: ({ id }) => { const p = byId(id); if (taken(id).has(p.monster)) p.monster = freeMonster(id); lineup.push(id); save(); render(); },
+  shuffle: () => {
+    for (let i = lineup.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lineup[i], lineup[j]] = [lineup[j], lineup[i]]; }
+    save(); render(); SOUND.mark(); pop(`${face(byId(lineup[0]).monster, 'happy')}${esc(byId(lineup[0]).name)} começa!`, 'msg');
+  },
+  rules: () => open('rules', { keep: true }),
+  step: ({ k, i, by }) => {
+    const clamp = (v) => Math.min(200, Math.max(5, v + Number(by)));
+    if (k === 'general') rules.general = clamp(rules.general);
+    else rules = { ...rules, [k]: rules[k].map((v, n) => (n === Number(i) ? clamp(v) : v)) };
+    save(); renderSheet(); $(`[data-k="${k}"][data-i="${i}"][data-by="${by}"]`).focus();
+  },
+  toggle: ({ k }) => { rules = { ...rules, [k]: !rules[k] }; save(); renderSheet(); $(`[data-act=toggle][data-k="${k}"]`).focus(); },
+  'reset-rules': () => { rules = structuredClone(G.DEFAULT_RULES); save(); renderSheet(); },
+  start, rematch: () => { closeGame(); start(); },
+  finish: () => { closeGame(); save(); render(); scrollTo(0, 0); },
+  install: async () => { const e = installEvent; installEvent = null; await e.prompt(); render(); },
+
+  house: ({ h }) => { const p = G.current(game); open('score', { id: p.id, h, from: G.isFilled(p, h) ? h : undefined }); },
+  fix: ({ id, h }) => open('score', { id, h, from: h }),
+  points: ({ v }) => score(Number(v)),
+  scratch: () => { const { id, h, from } = sheet; open('scratch', { id, h, from, prev: { id, h, from } }); },
+  move: () => open('move', { id: sheet.id, from: sheet.from }),
+  'move-to': ({ h }) => open('score', { id: sheet.id, from: sheet.from, h }),
+  'apply-fix': () => {
+    const { id, from, h, v } = sheet;
+    try { update(G.correct(game, id, from, h, v)); SOUND.mark(); pop('Corrigido!', 'msg'); say('Corrigido'); } catch (e) { close(); pop(esc(e.message), 'msg'); say(e.message); }
+  },
+  boca: () => open('boca'), 'boca-yes': () => update(G.winByBoca(game)),
+  undo: () => { game = G.undo(game); sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
+  board: () => { board = true; render(); scrollTo(0, 0); },
+  'close-board': () => { board = false; render(); scrollTo(0, 0); },
+  player: ({ id }) => open('player', { id }),
+  leave: () => update(G.leave(game, sheet.id)),
+  menu: () => open('menu'),
+  mute: () => { muted = !muted; save(); close(); SOUND.mark(); pop(muted ? 'Som desligado' : 'Som ligado', 'msg'); },
+  quit: () => open('quit'), 'quit-yes': () => { closeGame(); save(); render(); scrollTo(0, 0); },
+};
+
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'sheet') { close(); return; } // toque fora da folha
+  const b = e.target.closest('[data-act]');
+  if (b && !b.disabled) ACTIONS[b.dataset.act](b.dataset);
+});
+document.addEventListener('submit', (e) => { e.preventDefault(); submitPerson(); });
+$('#sheet').addEventListener('cancel', () => { sheet = null; });
+
+/* ---------- aparelho ---------- */
+let lock = null;
+async function keepAwake() {
+  try {
+    if (game && !game.ended) { if (!lock || lock.released) lock = await navigator.wakeLock?.request('screen'); } else { lock?.release(); lock = null; }
+  } catch { /* sem suporte ou bateria fraca */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if (!game && !sheet) render(); });
+navigator.serviceWorker?.register('sw.js').catch(() => {});
+
+render();
