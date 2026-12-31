@@ -15,13 +15,20 @@ npm test    # testes das regras
 
 Sem dependências e sem etapa de build. Para publicar, use o GitHub Pages apontando para a raiz da branch `main`.
 
+## Link de espectador
+
+"Link para acompanhar" publica o placar em `ntfy.sh`, um serviço público e gratuito, sem conta. O conteúdo vai cifrado (AES-GCM) e assinado (ECDSA): o link leva a chave de leitura, nunca a de assinatura. Limites do serviço gratuito: 250 mensagens por dia por conexão e 12 horas de memória. Em `localhost` o app usa um ntfy local na porta 2586.
+
 ## Arquivos
+
+- `watch.js`: envio e leitura do link de espectador.
+- `vendor/qrcode.js`: gerador de QR code (qrcode-generator 2.0.4, licença MIT).
 
 - `game.js`: regras, em funções puras. É o que os testes cobrem.
 - `app.js`: telas, toques, som e o que fica salvo no aparelho.
 - `monsters.js`: os personagens em SVG, em temas de 12 (Monstrinhos e Fofinhos), todos originais.
 - `sw.js`: funcionamento sem internet. Arquivo novo precisa entrar na lista `FILES`.
 
-Nomes, vitórias, fotos e a partida em andamento ficam só no `localStorage` do aparelho.
+Nomes, vitórias, fotos e a partida em andamento ficam no `localStorage` do aparelho. Só saem dele, sem as fotos, se alguém criar o link de espectador.
 
 A fonte Fredoka é distribuída sob a licença em `fonts/LICENSE-Fredoka.txt`.

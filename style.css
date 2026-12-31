@@ -193,3 +193,9 @@ h3{margin:6px 0 0;font-size:19px}
 .left li{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px 7px;min-height:52px;padding:6px 4px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 2px var(--ink);font-weight:600;font-size:16px;line-height:1.1;text-align:center}
 .left i{width:28px;height:28px}
 .left.got li{background:#f0e2c8;box-shadow:none;color:var(--soft)}.left.got i{opacity:.5}
+.val{display:grid;place-items:center;height:100%;min-height:44px;border-radius:8px;background:var(--t);font-size:var(--f);font-weight:700}
+.val.zero{text-decoration:line-through;color:#6b4a44;background:#e6dac3}
+.qr{width:min(280px,76vw);aspect-ratio:1;margin:auto;background:#fff;border-radius:16px;overflow:hidden}.qr svg{display:block;width:100%;height:100%}
+.seeing{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600}.bar .seeing{flex:1;color:#fff;min-height:54px}
+.seeing::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;background:#e09a00}.seeing.ok::before{background:#35b558}
+td.now:empty{background:#fff;box-shadow:inset 0 0 0 2px var(--ink)}

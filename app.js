@@ -1,15 +1,18 @@
 import * as G from './game.js';
+import * as W from './watch.js';
 import { MONSTERS, THEMES, THEME_SIZE, themeOf as drawnTheme, monster as drawn } from './monsters.js';
 
 /* ---------- dados no aparelho ---------- */
 const read = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(`general.${key}`)) ?? fallback; } catch { return fallback; }
 };
+const WATCH = W.parseLink(location.hash); // aberto pelo link de espectador: só lê, não grava nada
 const write = (key, value) => {
+  if (WATCH) return true;
   try { localStorage.setItem(`general.${key}`, JSON.stringify(value)); return true; } catch { return false; /* cheio ou navegação privada: joga sem salvar */ }
 };
 
-let game = G.migrate(read('game', null));
+let game = WATCH ? null : G.migrate(read('game', null));
 let roster = read('roster', []); // { id, name, monster, wins }
 let lineup = read('lineup', []); // ids, na ordem de jogar
 let rules = { ...G.DEFAULT_RULES, ...read('rules2', {}) };
@@ -18,12 +21,24 @@ let theme = read('theme', 0); // último tema aberto
 let photos = read('photos', []); // { id: 'f…', src, t }: só neste aparelho
 let live = read('live', false); // partida no modo tabela, com os pontos de todos
 let board = false; // tabela aberta depois do fim
+let share = WATCH ? null : read('share', null); // link de espectador ativo
+let link = 'wait'; // conexão: wait | ok | offline | limit
+let waiting = true; // espectador ainda sem nenhum placar
 let sheet = null;
 let installEvent = null;
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted); write('theme', theme); write('live', live);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted); write('theme', theme); write('live', live); write('share', share);
+  if (!WATCH) online.update(W.pack(game, drawingFor));
 };
+/** Quem usa foto aparece no link com um desenho livre. */
+function drawingFor(p, g) {
+  if (typeof p.monster === 'number') return p.monster;
+  const used = new Set(g.players.map((q) => q.monster));
+  const free = MONSTERS.map((_, i) => i).filter((i) => !used.has(i));
+  return free[g.players.filter((q) => typeof q.monster === 'string').indexOf(p)];
+}
+const online = W.publisher((status) => { link = status; if (sheet?.type === 'share') { sheet.keep = true; renderSheet(); } });
 
 /* ---------- utilidades ---------- */
 const $ = (s) => document.querySelector(s);
@@ -141,7 +156,7 @@ function homeView() {
   <h1>General</h1><p class="lead">Quem vai jogar? De 2 a 8 pessoas.</p>
   <div class="people">${people.map((p, i) => `<button class="person" ${tint(p.monster)} data-act="edit" data-id="${p.id}" aria-label="Mudar ${esc(p.name)}, ${i + 1}º a jogar"><em>${i + 1}º</em>${face(p.monster)}<span>${esc(p.name)}</span><small>${wins(p.wins)}</small></button>`).join('')}
   ${room ? '<button class="person add" data-act="add"><b>+</b>Jogador</button>' : ''}</div>
-  <div class="row">${people.length > 1 ? '<button class="btn" data-act="order">Ordem de jogar</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Quanto vale?</button></div>
+  <div class="row">${people.length > 1 ? '<button class="btn" data-act="order">Ordem de jogar</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Quanto vale?</button><button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button></div>
   ${known.length && room ? `<section class="known"><h2>Já jogaram antes</h2><div class="chips">${known.map((p) => `<button class="chip" data-act="join" data-id="${p.id}">${face(p.monster)}<span>${esc(p.name)}<small>${wins(p.wins)}</small></span></button>`).join('')}</div></section>` : ''}
   ${installHint()}</div>
   <div class="bar"><div><button class="btn go" data-act="start" ${people.length < 2 ? 'disabled' : ''}>${people.length < 2 ? `Falta${people.length ? ' 1 jogador' : 'm 2 jogadores'}` : 'Jogar'}</button></div></div>`;
@@ -175,25 +190,30 @@ function boardView() {
   const col = (p, extra = '') => `class="${[p.out && 'gone', p === now && 'now', extra].filter(Boolean).join(' ')}"`;
   const cell = (p, h) => {
     const v = p.scores[h];
+    if (WATCH) return v === undefined ? '' : `<div class="val ${v ? '' : 'zero'}" ${tint(p.monster)}>${v}</div>`;
     if (v !== undefined) return `<button class="${v ? '' : 'zero'}" ${tint(p.monster)} data-act="fix" data-id="${p.id}" data-h="${h}" aria-label="Corrigir ${houseName(h)} de ${esc(p.name)}: ${v}">${v}</button>`;
     return p === now ? `<button class="free" data-act="house" data-h="${h}" aria-label="Marcar ${houseName(h)} para ${esc(p.name)}">+</button>` : '';
   };
   const label = (h) => {
     const text = G.isNumber(h) ? `${die(h[1])}<span class="sr">${houseName(h)}</span>` : SHORT[h];
-    return now && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : now ? `<div class="used">${text}</div>` : text;
+    return now && !WATCH && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : now && !WATCH ? `<div class="used">${text}</div>` : text;
   };
-  return `<div class="wrap score ${now ? 'live' : ''}">${now ? `<div class="turn">${face(now.monster)}<div><p>É a vez de</p><h1>${esc(now.name)}</h1></div><strong>${G.total(now)}<small>pontos</small></strong></div>` : '<h2 class="sr">Placar</h2>'}
+  return `<div class="wrap score ${now || WATCH ? 'live' : ''}">${now ? `<div class="turn">${face(now.monster)}<div><p>É a vez de</p><h1>${esc(now.name)}</h1></div><strong>${G.total(now)}<small>pontos</small></strong></div>` : WATCH ? `<div class="turn">${face(G.winners(game)[0].monster, 'happy')}<div><p>Fim da partida</p><h1>${esc(winnerNames())} ${G.winners(game).length > 1 ? 'venceram!' : 'venceu!'}</h1></div></div>` : '<h2 class="sr">Placar</h2>'}
   <table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}><button data-act="peek" data-id="${p.id}" aria-label="Ver ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>
   <tbody>${G.houses(game.rules).map((h) => `<tr><th>${label(h)}</th>${ps.map((p) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}</tr>`).join('')}</tbody>
   <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${col(p, !p.out && best > 0 && G.total(p) === best ? 'best' : '')}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
-  <p class="note">${now ? 'Toque no + para marcar ou em um número para corrigir.' : 'Errou? Toque no número para corrigir.'}</p></div>
-  <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">${now ? 'Cartela' : 'Voltar'}</button>${now ? `<button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button>` : ''}</div></div>`;
+  <p class="note">${WATCH ? 'Toque em um jogador para ver o que falta.' : now ? 'Toque no + para marcar ou em um número para corrigir.' : 'Errou? Toque no número para corrigir.'}</p></div>
+  ${WATCH ? watchBar() : `<div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">${now ? 'Cartela' : 'Voltar'}</button>${now ? `<button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button>` : ''}</div></div>`}`;
 }
+
+const winnerNames = () => new Intl.ListFormat('pt-BR').format(G.winners(game).map((p) => p.name));
+const watchBar = () => `<div class="bar"><div><p class="seeing ${link}" role="status">${link === 'ok' ? 'Assistindo ao vivo' : 'Reconectando…'}</p>${game ? '<button class="btn" data-act="values">Quanto vale?</button>' : ''}</div></div>`;
+const waitView = () => `<div class="wrap home">${HERO}<h1>General</h1><p class="lead">${waiting ? 'Procurando a partida… Se demorar, peça um link novo para quem está marcando.' : 'Esperando a próxima partida começar.'}</p></div>${watchBar()}`;
 
 function endView() {
   const rank = G.ranking(game);
   const champs = G.winners(game);
-  const names = new Intl.ListFormat('pt-BR').format(champs.map((p) => p.name));
+  const names = winnerNames();
   const pod = rank.slice(0, 3);
   const order = pod.length === 3 ? [pod[1], pod[0], pod[2]] : pod;
   return `<div class="wrap end"><h1>${esc(names)} ${champs.length > 1 ? 'venceram!' : 'venceu!'}</h1>
@@ -205,8 +225,8 @@ function endView() {
 }
 
 function render() {
-  const view = !game ? homeView : (game.ended ? board : live) ? boardView : game.ended ? endView : playView;
-  const color = !game || (game.ended && board) ? '#ffc629' : ground((game.ended ? G.winners(game)[0] : G.current(game)).monster);
+  const view = WATCH ? (game ? boardView : waitView) : !game ? homeView : (game.ended ? board : live) ? boardView : game.ended ? endView : playView;
+  const color = !game || (game.ended && board && !WATCH) ? '#ffc629' : ground((game.ended ? G.winners(game)[0] : G.current(game)).monster);
   document.documentElement.style.setProperty('--bg', color);
   $('meta[name=theme-color]').content = color;
   $('#app').innerHTML = view();
@@ -257,7 +277,7 @@ const SHEETS = {
     <div class="sum" ${tint(p.monster)}><p><b>${G.total(p)}</b>pontos</p>${open.length && !p.out ? `<p><b>${G.potential(game, p)}</b>se acertar tudo</p>` : ''}</div>
     ${open.length && !p.out ? `<h3>Falta${open.length > 1 ? 'm' : ''} ${open.length} casa${open.length > 1 ? 's' : ''}</h3><ul class="left">${open.map((h) => item(h, `até ${G.best(game, p, h)}`)).join('')}</ul>` : ''}
     ${done.length ? `<h3>Já marcou</h3><ul class="left got">${done.map((h) => item(h, p.scores[h])).join('')}</ul>` : ''}
-    <button class="btn go" data-act="close">Voltar ao jogo</button>${p.out || game.ended ? '' : '<button class="btn danger" data-act="player">Sair da partida</button>'}`;
+    <button class="btn go" data-act="close">${WATCH ? 'Ver todos' : 'Voltar ao jogo'}</button>${p.out || game.ended || WATCH ? '' : '<button class="btn danger" data-act="player">Sair da partida</button>'}`;
   },
   player: ({ id }) => {
     const p = game.players.find((q) => q.id === id);
@@ -265,7 +285,7 @@ const SHEETS = {
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
+  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -290,6 +310,12 @@ const SHEETS = {
     const arrow = (by, word) => `<button class="x" data-act="shift" data-id="${p.id}" data-by="${by}" aria-label="${word} ${esc(p.name)}" ${lineup[i + by] ? '' : 'disabled'}>${by < 0 ? ICON.up : ICON.down}</button>`;
     return `<li ${tint(p.monster)}><b>${i + 1}º</b>${face(p.monster)}<span>${esc(p.name)}</span>${arrow(-1, 'Subir')}${arrow(1, 'Descer')}</li>`;
   }).join('')}</ol><button class="btn" data-act="shuffle">Sortear</button><button class="btn go" data-act="close">Pronto</button>`,
+  share: (s) => {
+    if (!share) return `${head('Link para acompanhar', 'Cada pessoa vê o placar no próprio celular, sem poder mudar nada.')}<p>Os nomes e pontos passam pela internet embaralhados, e só abre quem tem o link. As fotos não são enviadas.</p>${s.err ? `<p class="err" role="alert">${s.err}</p>` : ''}<button class="btn go" data-act="share-on">Criar link</button>`;
+    const text = { wait: 'Conectando…', ok: 'Funcionando', offline: 'Sem conexão. O jogo continua, e o placar será enviado quando a internet voltar.', limit: 'O serviço gratuito atingiu o limite. Vou tentar de novo sozinho; o jogo continua normal.' }[link];
+    return `${head('Link para acompanhar', 'Aponte a câmera do outro celular.')}<div class="qr">${s.qr || ''}</div><p class="seeing ${link}" role="status">${text}</p>
+    <button class="btn go" data-act="share-send">${navigator.share ? 'Enviar link' : 'Copiar link'}</button>${s.copied ? '<p role="status">Link copiado!</p>' : ''}<button class="btn danger" data-act="share-off">Desligar link</button>`;
+  },
   gallery: () => `${head('Fotos', 'Viram personagens do jogo. Ficam só neste aparelho.')}<div class="pick">${photos.map((f, i) => `<button ${tint(f.id)} data-act="photo" data-id="${f.id}" aria-label="Foto ${i + 1}, apagar">${monster(f.id)}</button>`).join('')}${addPhoto()}</div>${photos.length ? '<p class="note">Toque em uma foto para apagar.</p>' : ''}<button class="btn go" data-act="close">Pronto</button>`,
   photo: ({ id }) => `${head('Apagar esta foto?', roster.some((p) => p.monster === id) ? 'Quem usa esta foto vai ganhar outro personagem.' : 'Ela sai só do jogo, não da sua galeria.')}<div style="width:150px;margin:auto">${monster(id)}</div><button class="btn danger" data-act="photo-yes">Sim, apagar</button><button class="btn" data-act="gallery">Não</button>`,
   crop: (s) => `${head('Ajuste a foto', `Arraste para centralizar.${s.queue.length ? ` Depois, mais ${s.queue.length}.` : ''}`)}<canvas id="crop" width="256" height="256" role="img" aria-label="Prévia da foto"></canvas>
@@ -313,6 +339,7 @@ function freeMonster(id, n = theme) {
 
 function renderSheet() {
   const d = $('#sheet');
+  if (WATCH && sheet?.type === 'peek' && !game?.players.some((p) => p.id === sheet.id)) sheet = null;
   if (!sheet) { if (d.open) d.close(); return; }
   const top = d.scrollTop;
   d.innerHTML = `<div class="sheet">${SHEETS[sheet.type](sheet)}</div>`;
@@ -482,6 +509,26 @@ const ACTIONS = {
     save(); render(); SOUND.big(); say(`${byId(lineup[0]).name} começa`);
   },
   values: () => open('values'),
+  share: async () => {
+    open('share');
+    if (!share) return;
+    const { default: qrcode } = await import('./vendor/qrcode.js');
+    const qr = qrcode(0, 'M');
+    qr.addData(W.linkOf(share)); qr.make();
+    if (sheet?.type === 'share') { sheet.qr = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true }); renderSheet(); }
+  },
+  'share-on': async () => {
+    try { share = await W.newShare(); } catch { sheet.err = 'Este navegador não consegue criar o link.'; renderSheet(); return; }
+    link = 'wait'; save(); online.start(share); render(); ACTIONS.share();
+  },
+  'share-off': () => { online.stop(); share = null; sheet = null; save(); render(); pop('Link desligado', 'msg'); },
+  'share-send': async () => {
+    const url = W.linkOf(share);
+    try {
+      if (navigator.share) await navigator.share({ title: 'General', text: 'Acompanhe o placar do General', url });
+      else { await navigator.clipboard.writeText(url); sheet.copied = true; renderSheet(); }
+    } catch { /* a pessoa fechou a janela de envio */ }
+  },
   order: () => open('order', { keep: true }),
   shift: ({ id, by }) => {
     const i = lineup.indexOf(id); const j = i + Number(by);
@@ -527,7 +574,7 @@ const ACTIONS = {
   undo: () => { game = G.undo(game); sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
   board: () => { if (game.ended) board = true; else live = true; save(); render(); scrollTo(0, 0); },
   'close-board': () => { if (game.ended) board = false; else live = false; save(); render(); scrollTo(0, 0); },
-  peek: ({ id }) => { open('peek', { id }); $('.faces [aria-pressed=true]').focus(); },
+  peek: ({ id }) => { open('peek', { id, keep: true }); $('.faces [aria-pressed=true]').focus(); },
   player: () => open('player', { id: sheet.id }),
   leave: () => update(G.leave(game, sheet.id)),
   menu: () => open('menu'),
@@ -538,7 +585,7 @@ const ACTIONS = {
 document.addEventListener('click', (e) => {
   if (e.target.id === 'sheet') { if (sheet?.type !== 'crop') close(); return; } // toque fora da folha
   const b = e.target.closest('[data-act]');
-  if (b && !b.disabled) ACTIONS[b.dataset.act](b.dataset);
+  if (b && !b.disabled && (!WATCH || ['peek', 'close', 'values'].includes(b.dataset.act))) ACTIONS[b.dataset.act](b.dataset);
 });
 document.addEventListener('submit', (e) => { e.preventDefault(); submitPerson(); });
 $('#sheet').addEventListener('cancel', () => { sheet = null; });
@@ -553,5 +600,13 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if (!game && !sheet) render(); });
 navigator.serviceWorker?.register('sw.js').catch(() => {});
+addEventListener('hashchange', () => { if (W.parseLink(location.hash) || WATCH) location.reload(); });
 
+if (WATCH) {
+  document.title = 'General ao vivo';
+  W.watch(WATCH, (next) => { game = next; waiting = false; render(); }, (status) => { link = status; render(); });
+} else {
+  online.update(W.pack(game, drawingFor));
+  if (share) online.start(share);
+}
 render();
