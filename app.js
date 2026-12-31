@@ -178,7 +178,7 @@ function boardView() {
   };
   const label = (h) => {
     const text = G.isNumber(h) ? `${die(h[1])}<span class="sr">${houseName(h)}</span>` : SHORT[h];
-    return now && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : text;
+    return now && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : now ? `<div class="used">${text}</div>` : text;
   };
   return `<div class="wrap score ${now ? 'live' : ''}">${now ? `<div class="turn">${face(now.monster)}<div><p>É a vez de</p><h1>${esc(now.name)}</h1></div><strong>${G.total(now)}<small>pontos</small></strong></div>` : '<h2 class="sr">Placar</h2>'}
   <table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}><button data-act="player" data-id="${p.id}" aria-label="${esc(p.name)}, opções">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>

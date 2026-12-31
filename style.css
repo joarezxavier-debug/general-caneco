@@ -63,8 +63,13 @@ h2{font-size:26px;line-height:1.1;font-weight:700}
 .house.full{grid-column:span 6}
 .house i{display:block;width:52px;height:52px}
 .house .dice{display:flex;gap:3px}.house .dice i{width:23px;height:23px}
-.house.done{background:#fff7;box-shadow:none}
-.house.done i{width:34px;height:34px}.house.done .dice{display:none}
+.house.done{background:#fff5;box-shadow:none}
+.house.done i{width:34px;height:34px}
+.house.done>i,.house.done>span,.used{opacity:.38;filter:grayscale(1)}
+.house.done b{color:var(--soft)}
+.house.wide.done{display:grid;grid-template-columns:auto auto;justify-content:center;gap:4px 12px}
+.house.wide.done .dice i{width:17px;height:17px}
+.house.wide.done b{grid-area:1/2/3/3}
 .house b{font-size:32px;line-height:1;font-weight:700}
 .house.zero b{color:#6b4a44;text-decoration:line-through;text-decoration-thickness:4px}
 .mao{background:var(--red);color:#fff}
