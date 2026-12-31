@@ -1,5 +1,5 @@
 // Rede primeiro (para receber atualizações), cache se a rede falhar ou demorar.
-const CACHE = 'general-v1';
+const CACHE = 'general-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'game.js', 'monsters.js', 'manifest.webmanifest',
   'fonts/fredoka.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

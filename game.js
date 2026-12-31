@@ -3,18 +3,19 @@
 export const MAX_PLAYERS = 8;
 export const NUMBERS = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6'];
 export const DEFAULT_RULES = {
-  seguida: [20, 25],
-  full: [30, 35],
-  quadra: [40, 45],
-  general: 50,
-  bocaVence: true, // false: General de boca vale 100
+  seguida: 20,
+  full: 30,
+  quadra: 40,
+  quina: 50, // cinco iguais
+  general: 60, // cinco números 5
+  mao: 10, // bônus por acertar no primeiro lance, em todas as casas especiais
+  maoVence: false, // true: General de mão encerra a partida
   duplo: false,
 };
-export const BOCA_POINTS = 100;
 export const DUPLO_POINTS = 100;
 
 export const houses = (rules) =>
-  [...NUMBERS, 'seguida', 'full', 'quadra', 'general', ...(rules.duplo ? ['duplo'] : [])];
+  [...NUMBERS, 'seguida', 'full', 'quadra', 'quina', 'general', ...(rules.duplo ? ['duplo'] : [])];
 
 export const isNumber = (house) => NUMBERS.includes(house);
 
@@ -24,14 +25,10 @@ export function options(rules, house) {
     const face = Number(house[1]);
     return [1, 2, 3, 4, 5].map((count) => ({ points: face * count, count }));
   }
-  if (house === 'general') {
-    const list = [{ points: rules.general }];
-    if (!rules.bocaVence) list.push({ points: BOCA_POINTS, boca: true });
-    return list;
-  }
   if (house === 'duplo') return [{ points: DUPLO_POINTS }];
-  const [normal, boca] = rules[house];
-  return [{ points: normal }, { points: boca, boca: true }];
+  const normal = { points: rules[house] };
+  if (!rules.mao || (house === 'general' && rules.maoVence)) return [normal];
+  return [normal, { points: rules[house] + rules.mao, mao: true }];
 }
 
 export const total = (player) => Object.values(player.scores).reduce((a, b) => a + b, 0);
@@ -49,9 +46,16 @@ export function newGame(players, rules = DEFAULT_RULES) {
     players: players.map(({ id, name, monster }) => ({ id, name, monster, scores: {}, out: false })),
     turn: 0,
     ended: false,
-    bocaWinner: null,
+    maoWinner: null,
     history: [],
   };
+}
+
+/** Partida salva pela primeira versão (sem Quina): mantém as marcações e passa para as regras atuais. */
+export function migrate(game) {
+  if (!game || game.rules.mao !== undefined) return game;
+  const { bocaWinner = null, ...rest } = game;
+  return { ...rest, rules: structuredClone(DEFAULT_RULES), maoWinner: bocaWinner, history: [] };
 }
 
 function change(game, edit) {
@@ -91,10 +95,10 @@ export function mark(game, house, points) {
   });
 }
 
-export function winByBoca(game) {
-  if (game.ended || !game.rules.bocaVence) throw new Error('General de boca não vence agora');
+export function winByMao(game) {
+  if (game.ended || !game.rules.maoVence) throw new Error('General de mão não vence agora');
   return change(game, (g) => {
-    g.bocaWinner = current(g).id;
+    g.maoWinner = current(g).id;
     g.ended = true;
   });
 }
@@ -134,7 +138,7 @@ export function undo(game) {
 /** Classificação com empates: [{ player, points, place }]. Quem saiu não entra. */
 export function ranking(game) {
   const list = active(game).map((player) => ({ player, points: total(player) }));
-  const champion = (x) => x.player.id === game.bocaWinner;
+  const champion = (x) => x.player.id === game.maoWinner;
   list.sort((a, b) => champion(b) - champion(a) || b.points - a.points);
   list.forEach((x, i) => {
     const prev = list[i - 1];

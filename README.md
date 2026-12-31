@@ -2,6 +2,10 @@
 
 Marcador de pontos do jogo de dados General, para 2 a 8 pessoas em um só celular. Os dados são de verdade: o app só marca.
 
+## Regras padrão
+
+Casas de 1 a 6 somam os dados daquele número. Seguida 20, Full 30, Quadra 40, Quina (cinco iguais) 50 e General (cinco números 5) 60. Acertar de mão, no primeiro lance, dá +10 em qualquer casa especial. Os valores podem ser mudados em "Regras".
+
 ## Rodar
 
 ```
