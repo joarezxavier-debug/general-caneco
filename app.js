@@ -16,12 +16,13 @@ let rules = { ...G.DEFAULT_RULES, ...read('rules2', {}) };
 let muted = read('muted', false);
 let theme = read('theme', 0); // último tema aberto
 let photos = read('photos', []); // { id: 'f…', src, t }: só neste aparelho
-let board = false; // placar completo aberto
+let live = read('live', false); // partida no modo tabela, com os pontos de todos
+let board = false; // tabela aberta depois do fim
 let sheet = null;
 let installEvent = null;
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted); write('theme', theme);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted); write('theme', theme); write('live', live);
 };
 
 /* ---------- utilidades ---------- */
@@ -138,7 +139,7 @@ function homeView() {
   <h1>General</h1><p class="lead">Quem vai jogar? De 2 a 8 pessoas.</p>
   <div class="people">${people.map((p) => `<button class="person" ${tint(p.monster)} data-act="edit" data-id="${p.id}" aria-label="Mudar ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span><small>${wins(p.wins)}</small></button>`).join('')}
   ${room ? '<button class="person add" data-act="add"><b>+</b>Jogador</button>' : ''}</div>
-  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Tabela de pontos</button></div>
+  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Quanto vale?</button></div>
   ${known.length && room ? `<section class="known"><h2>Já jogaram antes</h2><div class="chips">${known.map((p) => `<button class="chip" data-act="join" data-id="${p.id}">${face(p.monster)}<span>${esc(p.name)}<small>${wins(p.wins)}</small></span></button>`).join('')}</div></section>` : ''}
   ${installHint()}</div>
   <div class="bar"><div><button class="btn go" data-act="start" ${people.length < 2 ? 'disabled' : ''}>${people.length < 2 ? `Falta${people.length ? ' 1 jogador' : 'm 2 jogadores'}` : 'Jogar'}</button></div></div>`;
@@ -160,22 +161,31 @@ function playView() {
     `<div class="mini ${i === game.turn ? 'now' : ''} ${q.out ? 'out' : ''}">${face(q.monster)}<span>${esc(q.name)}</span><b>${G.total(q)}</b></div>`).join('')}</div>
   <div class="turn">${face(p.monster)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1></div><strong>${G.total(p)}<small>pontos</small></strong></div>
   <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div>
-  <button class="btn values" data-act="values">Tabela de pontos</button></div>
-  <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="board">Placar</button><button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button></div></div>`;
+  <button class="btn values" data-act="values">Quanto vale?</button></div>
+  <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="board">Placar ao vivo</button><button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button></div></div>`;
 }
 
+/** Tabela com todos. Durante a partida ela também marca: a coluna da vez tem as casas livres tocáveis. */
 function boardView() {
   const ps = game.players;
-  const cls = (p) => (p.out ? 'class="gone"' : '');
-  return `<div class="wrap score"><h2 class="sr">Placar</h2>
-  <table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${cls(p)}><button data-act="player" data-id="${p.id}" aria-label="${esc(p.name)}, opções">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>
-  <tbody>${G.houses(game.rules).map((h) => `<tr><th>${G.isNumber(h) ? `${die(h[1])}<span class="sr">${houseName(h)}</span>` : SHORT[h]}</th>${ps.map((p) => {
+  const now = game.ended ? null : G.current(game);
+  const best = Math.max(...G.active(game).map(G.total));
+  const col = (p, extra = '') => `class="${[p.out && 'gone', p === now && 'now', extra].filter(Boolean).join(' ')}"`;
+  const cell = (p, h) => {
     const v = p.scores[h];
-    return `<td ${cls(p)}>${v === undefined ? '' : `<button class="${v ? '' : 'zero'}" ${tint(p.monster)} data-act="fix" data-id="${p.id}" data-h="${h}" aria-label="Corrigir ${houseName(h)} de ${esc(p.name)}: ${v}">${v}</button>`}</td>`;
-  }).join('')}</tr>`).join('')}</tbody>
-  <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${cls(p)}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
-  <p class="note">Errou? Toque no número. Alguém vai sair? Toque no personagem.</p></div>
-  <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">Voltar</button></div></div>`;
+    if (v !== undefined) return `<button class="${v ? '' : 'zero'}" ${tint(p.monster)} data-act="fix" data-id="${p.id}" data-h="${h}" aria-label="Corrigir ${houseName(h)} de ${esc(p.name)}: ${v}">${v}</button>`;
+    return p === now ? `<button class="free" data-act="house" data-h="${h}" aria-label="Marcar ${houseName(h)} para ${esc(p.name)}">+</button>` : '';
+  };
+  const label = (h) => {
+    const text = G.isNumber(h) ? `${die(h[1])}<span class="sr">${houseName(h)}</span>` : SHORT[h];
+    return now && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : text;
+  };
+  return `<div class="wrap score ${now ? 'live' : ''}">${now ? `<div class="turn">${face(now.monster)}<div><p>É a vez de</p><h1>${esc(now.name)}</h1></div><strong>${G.total(now)}<small>pontos</small></strong></div>` : '<h2 class="sr">Placar</h2>'}
+  <table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}><button data-act="player" data-id="${p.id}" aria-label="${esc(p.name)}, opções">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>
+  <tbody>${G.houses(game.rules).map((h) => `<tr><th>${label(h)}</th>${ps.map((p) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}</tr>`).join('')}</tbody>
+  <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${col(p, !p.out && best > 0 && G.total(p) === best ? 'best' : '')}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
+  <p class="note">${now ? 'Toque no + para marcar ou em um número para corrigir.' : 'Errou? Toque no número para corrigir.'}</p></div>
+  <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">${now ? 'Cartela' : 'Voltar'}</button>${now ? `<button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button>` : ''}</div></div>`;
 }
 
 function endView() {
@@ -193,8 +203,8 @@ function endView() {
 }
 
 function render() {
-  const view = !game ? homeView : board ? boardView : game.ended ? endView : playView;
-  const color = !game ? '#ffc629' : board ? '#ffc629' : ground((game.ended ? G.winners(game)[0] : G.current(game)).monster);
+  const view = !game ? homeView : (game.ended ? board : live) ? boardView : game.ended ? endView : playView;
+  const color = !game || (game.ended && board) ? '#ffc629' : ground((game.ended ? G.winners(game)[0] : G.current(game)).monster);
   document.documentElement.style.setProperty('--bg', color);
   $('meta[name=theme-color]').content = color;
   $('#app').innerHTML = view();
@@ -236,7 +246,7 @@ const SHEETS = {
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu')}<button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
+  menu: () => `${head('Menu', live ? 'Alguém vai sair? Toque no personagem, no topo da tabela.' : 'Alguém vai sair? Abra o placar e toque no personagem.')}<button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -253,7 +263,7 @@ const SHEETS = {
       const hand = mao ? mao.points : h === 'general' && r.maoVence ? 'Vence!' : '–';
       return `<tr><th scope="row">${NAMES[h]}${dice(EXAMPLE[h])}<small>${HELP[h]}</small></th><td>${normal.points}</td><td>${hand}</td></tr>`;
     };
-    return `${head('Tabela de pontos', 'De mão é quando sai no primeiro lance.')}<table class="pts"><thead><tr><th>Casa</th><th>Normal</th><th>De mão</th></tr></thead><tbody>
+    return `${head('Quanto vale cada casa', 'De mão é quando sai no primeiro lance.')}<table class="pts"><thead><tr><th>Casa</th><th>Normal</th><th>De mão</th></tr></thead><tbody>
     <tr><th scope="row">1 a 6${dice([4, 4, 4])}<small>Some só os dados daquele número. Três dados 4 valem 12.</small></th><td colspan="2">Soma</td></tr>
     ${G.houses(r).filter((h) => !G.isNumber(h)).map(row).join('')}</tbody></table><button class="btn go" data-act="close">Entendi</button>`;
   },
@@ -398,7 +408,7 @@ function score(points) {
   if (from) { open('confirmFix', { h, from, id, v: points }); return; }
   const p = G.current(game);
   if (update(G.mark(game, h, points))) return;
-  scrollTo(0, 0);
+  if (!live) scrollTo(0, 0);
   const big = points >= 20;
   pop(`${face(p.monster, points ? 'happy' : 'sad')}${points ? `+${points}` : '0'}`);
   (points === 0 ? SOUND.sad : big ? SOUND.big : SOUND.mark)();
@@ -483,8 +493,8 @@ const ACTIONS = {
   },
   mao: () => open('mao'), 'mao-yes': () => update(G.winByMao(game)),
   undo: () => { game = G.undo(game); sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
-  board: () => { board = true; render(); scrollTo(0, 0); },
-  'close-board': () => { board = false; render(); scrollTo(0, 0); },
+  board: () => { if (game.ended) board = true; else live = true; save(); render(); scrollTo(0, 0); },
+  'close-board': () => { if (game.ended) board = false; else live = false; save(); render(); scrollTo(0, 0); },
   player: ({ id }) => open('player', { id }),
   leave: () => update(G.leave(game, sheet.id)),
   menu: () => open('menu'),
