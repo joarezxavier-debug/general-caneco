@@ -138,7 +138,7 @@ function homeView() {
   <h1>General</h1><p class="lead">Quem vai jogar? De 2 a 8 pessoas.</p>
   <div class="people">${people.map((p) => `<button class="person" ${tint(p.monster)} data-act="edit" data-id="${p.id}" aria-label="Mudar ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span><small>${wins(p.wins)}</small></button>`).join('')}
   ${room ? '<button class="person add" data-act="add"><b>+</b>Jogador</button>' : ''}</div>
-  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button></div>
+  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Tabela de pontos</button></div>
   ${known.length && room ? `<section class="known"><h2>Já jogaram antes</h2><div class="chips">${known.map((p) => `<button class="chip" data-act="join" data-id="${p.id}">${face(p.monster)}<span>${esc(p.name)}<small>${wins(p.wins)}</small></span></button>`).join('')}</div></section>` : ''}
   ${installHint()}</div>
   <div class="bar"><div><button class="btn go" data-act="start" ${people.length < 2 ? 'disabled' : ''}>${people.length < 2 ? `Falta${people.length ? ' 1 jogador' : 'm 2 jogadores'}` : 'Jogar'}</button></div></div>`;
@@ -159,7 +159,8 @@ function playView() {
   return `<div class="wrap"><div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${game.players.map((q, i) =>
     `<div class="mini ${i === game.turn ? 'now' : ''} ${q.out ? 'out' : ''}">${face(q.monster)}<span>${esc(q.name)}</span><b>${G.total(q)}</b></div>`).join('')}</div>
   <div class="turn">${face(p.monster)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1></div><strong>${G.total(p)}<small>pontos</small></strong></div>
-  <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div></div>
+  <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div>
+  <button class="btn values" data-act="values">Tabela de pontos</button></div>
   <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="board">Placar</button><button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button></div></div>`;
 }
 
@@ -245,6 +246,17 @@ const SHEETS = {
     <div class="pick" role="group" aria-label="Escolha o personagem">${theme === PHOTOS ? photos.map((f, i) => `<button type="button" ${tint(f.id)} data-act="pick" data-m="${f.id}" aria-label="Foto ${i + 1}" aria-pressed="${f.id === s.monster}" ${taken(s.id).has(f.id) ? 'disabled' : ''}>${monster(f.id)}</button>`).join('') + addPhoto() : MONSTERS.map((m, i) => (themeOf(i) !== theme ? '' : `<button type="button" ${tint(i)} data-act="pick" data-m="${i}" aria-label="${m.name}" aria-pressed="${i === s.monster}" ${taken(s.id).has(i) ? 'disabled' : ''}>${monster(i, i === s.monster ? 'happy' : 'normal')}</button>`)).join('')}</div>
     <button class="btn go">Pronto</button>
     ${s.id ? '<div class="row"><button type="button" class="btn" data-act="bench">Não vai jogar</button><button type="button" class="btn danger" data-act="forget">Apagar</button></div>' : ''}</form>`,
+  values: () => {
+    const r = game ? game.rules : rules;
+    const row = (h) => {
+      const [normal, mao] = G.options(r, h);
+      const hand = mao ? mao.points : h === 'general' && r.maoVence ? 'Vence!' : '–';
+      return `<tr><th scope="row">${NAMES[h]}${dice(EXAMPLE[h])}<small>${HELP[h]}</small></th><td>${normal.points}</td><td>${hand}</td></tr>`;
+    };
+    return `${head('Tabela de pontos', 'De mão é quando sai no primeiro lance.')}<table class="pts"><thead><tr><th>Casa</th><th>Normal</th><th>De mão</th></tr></thead><tbody>
+    <tr><th scope="row">1 a 6${dice([4, 4, 4])}<small>Some só os dados daquele número. Três dados 4 valem 12.</small></th><td colspan="2">Soma</td></tr>
+    ${G.houses(r).filter((h) => !G.isNumber(h)).map(row).join('')}</tbody></table><button class="btn go" data-act="close">Entendi</button>`;
+  },
   gallery: () => `${head('Fotos', 'Viram personagens do jogo. Ficam só neste aparelho.')}<div class="pick">${photos.map((f, i) => `<button ${tint(f.id)} data-act="photo" data-id="${f.id}" aria-label="Foto ${i + 1}, apagar">${monster(f.id)}</button>`).join('')}${addPhoto()}</div>${photos.length ? '<p class="note">Toque em uma foto para apagar.</p>' : ''}<button class="btn go" data-act="close">Pronto</button>`,
   photo: ({ id }) => `${head('Apagar esta foto?', roster.some((p) => p.monster === id) ? 'Quem usa esta foto vai ganhar outro personagem.' : 'Ela sai só do jogo, não da sua galeria.')}<div style="width:150px;margin:auto">${monster(id)}</div><button class="btn danger" data-act="photo-yes">Sim, apagar</button><button class="btn" data-act="gallery">Não</button>`,
   crop: (s) => `${head('Ajuste a foto', `Arraste para centralizar.${s.queue.length ? ` Depois, mais ${s.queue.length}.` : ''}`)}<canvas id="crop" width="256" height="256" role="img" aria-label="Prévia da foto"></canvas>
@@ -436,6 +448,7 @@ const ACTIONS = {
     for (let i = lineup.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lineup[i], lineup[j]] = [lineup[j], lineup[i]]; }
     save(); render(); SOUND.mark(); pop(`${face(byId(lineup[0]).monster, 'happy')}${esc(byId(lineup[0]).name)} começa!`, 'msg');
   },
+  values: () => open('values'),
   gallery: () => open('gallery'),
   photo: ({ id }) => open('photo', { id }),
   'photo-yes': () => {
