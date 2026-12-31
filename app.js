@@ -66,6 +66,8 @@ const icon = (d) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none"
 const ICON = {
   undo: icon('M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-3'),
   turn: icon('M20 5v6h-6M20 11a8 8 0 10-2 6'),
+  up: icon('M12 20V5M5 12l7-7 7 7'),
+  down: icon('M12 4v15M5 12l7 7 7-7'),
   close: icon('M6 6l12 12M18 6L6 18'),
   menu: icon('M4 7h16M4 12h16M4 17h16'),
 };
@@ -137,9 +139,9 @@ function homeView() {
   const room = people.length < G.MAX_PLAYERS;
   return `<div class="wrap home">${HERO}
   <h1>General</h1><p class="lead">Quem vai jogar? De 2 a 8 pessoas.</p>
-  <div class="people">${people.map((p) => `<button class="person" ${tint(p.monster)} data-act="edit" data-id="${p.id}" aria-label="Mudar ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span><small>${wins(p.wins)}</small></button>`).join('')}
+  <div class="people">${people.map((p, i) => `<button class="person" ${tint(p.monster)} data-act="edit" data-id="${p.id}" aria-label="Mudar ${esc(p.name)}, ${i + 1}º a jogar"><em>${i + 1}º</em>${face(p.monster)}<span>${esc(p.name)}</span><small>${wins(p.wins)}</small></button>`).join('')}
   ${room ? '<button class="person add" data-act="add"><b>+</b>Jogador</button>' : ''}</div>
-  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Quanto vale?</button></div>
+  <div class="row">${people.length > 1 ? '<button class="btn" data-act="order">Ordem de jogar</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Quanto vale?</button></div>
   ${known.length && room ? `<section class="known"><h2>Já jogaram antes</h2><div class="chips">${known.map((p) => `<button class="chip" data-act="join" data-id="${p.id}">${face(p.monster)}<span>${esc(p.name)}<small>${wins(p.wins)}</small></span></button>`).join('')}</div></section>` : ''}
   ${installHint()}</div>
   <div class="bar"><div><button class="btn go" data-act="start" ${people.length < 2 ? 'disabled' : ''}>${people.length < 2 ? `Falta${people.length ? ' 1 jogador' : 'm 2 jogadores'}` : 'Jogar'}</button></div></div>`;
@@ -267,6 +269,10 @@ const SHEETS = {
     <tr><th scope="row">1 a 6${dice([4, 4, 4])}<small>Some só os dados daquele número. Três dados 4 valem 12.</small></th><td colspan="2">Soma</td></tr>
     ${G.houses(r).filter((h) => !G.isNumber(h)).map(row).join('')}</tbody></table><button class="btn go" data-act="close">Entendi</button>`;
   },
+  order: () => `${head('Ordem de jogar', 'Use as setas para subir ou descer.')}<ol class="order">${lineup.map(byId).map((p, i) => {
+    const arrow = (by, word) => `<button class="x" data-act="shift" data-id="${p.id}" data-by="${by}" aria-label="${word} ${esc(p.name)}" ${lineup[i + by] ? '' : 'disabled'}>${by < 0 ? ICON.up : ICON.down}</button>`;
+    return `<li ${tint(p.monster)}><b>${i + 1}º</b>${face(p.monster)}<span>${esc(p.name)}</span>${arrow(-1, 'Subir')}${arrow(1, 'Descer')}</li>`;
+  }).join('')}</ol><button class="btn" data-act="shuffle">Sortear</button><button class="btn go" data-act="close">Pronto</button>`,
   gallery: () => `${head('Fotos', 'Viram personagens do jogo. Ficam só neste aparelho.')}<div class="pick">${photos.map((f, i) => `<button ${tint(f.id)} data-act="photo" data-id="${f.id}" aria-label="Foto ${i + 1}, apagar">${monster(f.id)}</button>`).join('')}${addPhoto()}</div>${photos.length ? '<p class="note">Toque em uma foto para apagar.</p>' : ''}<button class="btn go" data-act="close">Pronto</button>`,
   photo: ({ id }) => `${head('Apagar esta foto?', roster.some((p) => p.monster === id) ? 'Quem usa esta foto vai ganhar outro personagem.' : 'Ela sai só do jogo, não da sua galeria.')}<div style="width:150px;margin:auto">${monster(id)}</div><button class="btn danger" data-act="photo-yes">Sim, apagar</button><button class="btn" data-act="gallery">Não</button>`,
   crop: (s) => `${head('Ajuste a foto', `Arraste para centralizar.${s.queue.length ? ` Depois, mais ${s.queue.length}.` : ''}`)}<canvas id="crop" width="256" height="256" role="img" aria-label="Prévia da foto"></canvas>
@@ -456,9 +462,18 @@ const ACTIONS = {
   join: ({ id }) => { const p = byId(id); if (taken(id).has(p.monster)) p.monster = freeMonster(id, themeOf(p.monster)); lineup.push(id); save(); render(); },
   shuffle: () => {
     for (let i = lineup.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lineup[i], lineup[j]] = [lineup[j], lineup[i]]; }
-    save(); render(); SOUND.mark(); pop(`${face(byId(lineup[0]).monster, 'happy')}${esc(byId(lineup[0]).name)} começa!`, 'msg');
+    save(); render(); SOUND.big(); say(`${byId(lineup[0]).name} começa`);
   },
   values: () => open('values'),
+  order: () => open('order', { keep: true }),
+  shift: ({ id, by }) => {
+    const i = lineup.indexOf(id); const j = i + Number(by);
+    if (j < 0 || j >= lineup.length) return;
+    [lineup[i], lineup[j]] = [lineup[j], lineup[i]];
+    save(); render(); say(`${byId(id).name} é ${j + 1}º`);
+    const again = $(`[data-act=shift][data-id="${id}"][data-by="${by}"]`);
+    (again.disabled ? $(`[data-act=shift][data-id="${id}"][data-by="${-by}"]`) : again).focus();
+  },
   gallery: () => open('gallery'),
   photo: ({ id }) => open('photo', { id }),
   'photo-yes': () => {
