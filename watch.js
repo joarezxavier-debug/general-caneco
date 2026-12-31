@@ -2,13 +2,12 @@
 // quem assiste só lê. O link leva a chave para decifrar, nunca a chave que assina: espectador não consegue publicar.
 // O endereço do tópico é a impressão digital da chave pública, então uma assinatura de outra pessoa é recusada.
 
-import { houses } from './game.js';
+import { houses, SPECIALS } from './game.js';
 
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 const SERVER = local ? 'http://localhost:2586' : 'https://ntfy.sh';
 const SIGN = { name: 'ECDSA', namedCurve: 'P-256' };
 const HASH = { name: 'ECDSA', hash: 'SHA-256' };
-const RULES = ['seguida', 'full', 'quadra', 'quina', 'general', 'mao'];
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -21,7 +20,7 @@ export function pack(game, drawing) {
   if (!game) return null;
   const list = houses(game.rules);
   return {
-    r: [...RULES.map((k) => game.rules[k]), Number(game.rules.maoVence), Number(game.rules.duplo)],
+    r: [SPECIALS.map((k) => game.rules[k]), Number(game.rules.maoVence), Number(game.rules.duplo)],
     p: game.players.map((p) => [p.name, drawing(p, game), Number(p.out), list.map((h) => p.scores[h] ?? null)]),
     t: game.turn, e: Number(game.ended), w: game.players.findIndex((p) => p.id === game.maoWinner),
   };
@@ -31,8 +30,8 @@ const int = (v) => { if (!Number.isInteger(v) || Math.abs(v) > 9999) throw new E
 /** O link pode vir de qualquer pessoa: confere cada campo antes de ir para a tela. */
 export function unpack(d) {
   if (d === null) return null;
-  const rules = Object.fromEntries(RULES.map((k, i) => [k, int(d.r[i])]));
-  rules.maoVence = d.r[6] === 1; rules.duplo = d.r[7] === 1;
+  const rules = Object.fromEntries(SPECIALS.map((k, i) => [k, [int(d.r[0][i][0]), int(d.r[0][i][1])]]));
+  rules.maoVence = d.r[1] === 1; rules.duplo = d.r[2] === 1;
   const list = houses(rules);
   if (d.p.length < 2 || d.p.length > 8) throw new Error('Dado inválido');
   const players = d.p.map(([name, monster, out, scores], i) => ({

@@ -21,13 +21,12 @@ test('aceita só de 2 a 8 jogadores', () => {
 test('valores de cada casa', () => {
   const pts = (h, r = rules()) => G.options(r, h).map((o) => o.points);
   assert.deepEqual(pts('n4'), [4, 8, 12, 16, 20]);
-  assert.deepEqual(pts('seguida'), [20, 30]);
-  assert.deepEqual(pts('full'), [30, 40]);
-  assert.deepEqual(pts('quadra'), [40, 50]);
-  assert.deepEqual(pts('quina'), [50, 60]);
-  assert.deepEqual(pts('general'), [60, 70]);
-  assert.deepEqual(pts('general', rules({ maoVence: true })), [60]);
-  assert.deepEqual(pts('full', rules({ mao: 0 })), [30]);
+  assert.deepEqual(pts('full'), [20, 30]);
+  assert.deepEqual(pts('quadra'), [30, 40]);
+  assert.deepEqual(pts('seguida'), [40, 50]);
+  assert.deepEqual(pts('quina'), [50, 80]);
+  assert.deepEqual(pts('general'), [50, 100]);
+  assert.deepEqual(pts('general', rules({ maoVence: true })), [50]);
 });
 
 test('marcar soma e passa a vez; recusa valor impossível', () => {
@@ -53,7 +52,7 @@ test('colocações com empate no meio', () => {
 });
 
 test('se ligado, General de mão vence mesmo com menos pontos, e pode ser desfeito', () => {
-  let g = G.mark(G.newGame(people(2), rules({ maoVence: true })), 'general', 60);
+  let g = G.mark(G.newGame(people(2), rules({ maoVence: true })), 'general', 50);
   const before = g;
   g = G.winByMao(g);
   assert.deepEqual(G.winners(g).map((p) => p.id), ['p1']);
@@ -65,9 +64,9 @@ test('General duplo só pontua depois do General', () => {
   let g = G.newGame(people(2), rules({ duplo: true }));
   assert.throws(() => G.mark(g, 'duplo', 100));
   assert.equal(G.mark(g, 'duplo', 0).players[0].scores.duplo, 0);
-  g = G.mark(G.mark(g, 'general', 60), 'n1', 1);
+  g = G.mark(G.mark(g, 'general', 50), 'n1', 1);
   g = G.mark(g, 'duplo', 100);
-  assert.equal(G.total(g.players[0]), 160);
+  assert.equal(G.total(g.players[0]), 150);
   assert.throws(() => G.correct(g, 'p0', 'general', 'general', 0), /duplo/);
 });
 
@@ -87,7 +86,7 @@ test('corrigir depois do fim refaz a classificação', () => {
 });
 
 test('quem sai é pulado e não vence; sobrar um encerra', () => {
-  let g = G.mark(G.newGame(people(3)), 'general', 60);
+  let g = G.mark(G.newGame(people(3)), 'general', 50);
   g = G.leave(g, 'p1');
   assert.equal(g.turn, 2);
   g = G.mark(g, 'n1', 1);
@@ -116,12 +115,24 @@ test('partida salva na primeira versão continua com a Quina disponível', () =>
 
 test('pontos que ainda dá para fazer', () => {
   let g = G.newGame(people(2));
-  // 1 a 6 com cinco dados (105) + especiais de mão (30 + 40 + 50 + 60 + 70)
-  assert.equal(G.potential(g, g.players[0]), 355);
+  // 1 a 6 com cinco dados (105) + especiais de mão (30 + 40 + 50 + 80 + 100)
+  assert.equal(G.potential(g, g.players[0]), 405);
   g = G.mark(g, 'general', 0);
-  assert.equal(G.potential(g, g.players[0]), 285);
+  assert.equal(G.potential(g, g.players[0]), 305);
   let d = G.newGame(people(2), rules({ duplo: true }));
-  assert.equal(G.potential(d, d.players[0]), 455);
+  assert.equal(G.potential(d, d.players[0]), 505);
   d = G.mark(d, 'general', 0);
-  assert.equal(G.potential(d, d.players[0]), 285);
+  assert.equal(G.potential(d, d.players[0]), 305);
+});
+
+test('partida da segunda versão continua com os valores com que começou', () => {
+  const v2 = { seguida: 20, full: 30, quadra: 40, quina: 50, general: 60, mao: 10, maoVence: false, duplo: false };
+  const start = { ...G.newGame(people(2)), rules: v2 };
+  const { history, ...before } = structuredClone(start);
+  const old = { ...start, turn: 1, history: [before] };
+  old.players[0].scores = { full: 40 };
+  const g = G.migrate(old);
+  assert.deepEqual(G.options(g.rules, 'general').map((o) => o.points), [60, 70]);
+  assert.equal(G.mark(g, 'full', 40).players[1].scores.full, 40);
+  assert.deepEqual(G.undo(g).rules.seguida, [20, 30]);
 });

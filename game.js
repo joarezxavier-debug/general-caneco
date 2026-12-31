@@ -2,20 +2,21 @@
 
 export const MAX_PLAYERS = 8;
 export const NUMBERS = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6'];
+export const SPECIALS = ['full', 'quadra', 'seguida', 'quina', 'general'];
+/** Casas especiais: [simples, de mão]. De mão é acertar no primeiro lance. */
 export const DEFAULT_RULES = {
-  seguida: 20,
-  full: 30,
-  quadra: 40,
-  quina: 50, // cinco iguais
-  general: 60, // cinco números 5
-  mao: 10, // bônus por acertar no primeiro lance, em todas as casas especiais
+  full: [20, 30],
+  quadra: [30, 40],
+  seguida: [40, 50],
+  quina: [50, 80], // cinco iguais
+  general: [50, 100], // cinco números 5
   maoVence: false, // true: General de mão encerra a partida
   duplo: false,
 };
 export const DUPLO_POINTS = 100;
 
 export const houses = (rules) =>
-  [...NUMBERS, 'seguida', 'full', 'quadra', 'quina', 'general', ...(rules.duplo ? ['duplo'] : [])];
+  [...NUMBERS, ...SPECIALS, ...(rules.duplo ? ['duplo'] : [])];
 
 export const isNumber = (house) => NUMBERS.includes(house);
 
@@ -26,9 +27,9 @@ export function options(rules, house) {
     return [1, 2, 3, 4, 5].map((count) => ({ points: face * count, count }));
   }
   if (house === 'duplo') return [{ points: DUPLO_POINTS }];
-  const normal = { points: rules[house] };
-  if (!rules.mao || (house === 'general' && rules.maoVence)) return [normal];
-  return [normal, { points: rules[house] + rules.mao, mao: true }];
+  const [normal, mao] = rules[house];
+  if (house === 'general' && rules.maoVence) return [{ points: normal }];
+  return [{ points: normal }, { points: mao, mao: true }];
 }
 
 export const total = (player) => Object.values(player.scores).reduce((a, b) => a + b, 0);
@@ -51,11 +52,17 @@ export function newGame(players, rules = DEFAULT_RULES) {
   };
 }
 
-/** Partida salva pela primeira versão (sem Quina): mantém as marcações e passa para as regras atuais. */
+/** Partida salva por uma versão anterior: mantém as marcações e, se der, as regras com que ela começou. */
 export function migrate(game) {
-  if (!game || game.rules.mao !== undefined) return game;
-  const { bocaWinner = null, ...rest } = game;
-  return { ...rest, rules: structuredClone(DEFAULT_RULES), maoWinner: bocaWinner, history: [] };
+  if (!game) return game;
+  if (game.rules.bocaVence !== undefined) { // primeira versão, sem Quina
+    const { bocaWinner = null, ...rest } = game;
+    return { ...rest, rules: structuredClone(DEFAULT_RULES), maoWinner: bocaWinner, history: [] };
+  }
+  if (game.rules.mao === undefined) return game;
+  // segunda versão: um valor por casa e um bônus de mão igual para todas
+  const convert = ({ mao, ...r }) => ({ ...r, ...Object.fromEntries(SPECIALS.map((h) => [h, [r[h], r[h] + mao]])) });
+  return { ...game, rules: convert(game.rules), history: game.history.map((g) => ({ ...g, rules: convert(g.rules) })) };
 }
 
 function change(game, edit) {

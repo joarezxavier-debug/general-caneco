@@ -16,7 +16,7 @@ const write = (key, value) => {
 let game = WATCH ? null : G.migrate(read('game', null));
 let roster = read('roster', []); // { id, name, monster, wins }
 let lineup = read('lineup', []); // ids, na ordem de jogar
-let rules = { ...G.DEFAULT_RULES, ...read('rules2', {}) };
+let rules = { ...G.DEFAULT_RULES, ...read('rules3', {}) };
 let muted = read('muted', false);
 let theme = read('theme', 0); // último tema aberto
 let photos = read('photos', []); // { id: 'f…', src, t }: só neste aparelho
@@ -30,7 +30,7 @@ let installEvent = null;
 let newVersion = false; // versão nova já baixada, falta recarregar a página
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted); write('theme', theme); write('live', live); write('share', share);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules3', rules); write('muted', muted); write('theme', theme); write('live', live); write('share', share);
   if (!WATCH) online.update(W.pack(game, drawingFor));
 };
 /** Quem usa foto aparece no link com um desenho livre. */
@@ -63,7 +63,7 @@ function monster(m, mood) {
     : mood === 'sad' ? '<path d="M72 50q-12 18 0 23 12-5 0-23z" fill="#4db4ff" stroke="#2a1714" stroke-width="2"/>' : '';
   return `<svg class="monster" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="${id}"><circle cx="50" cy="50" r="46"/></clipPath></defs><image href="${esc(f.src)}" x="4" y="4" width="92" height="92" clip-path="url(#${id})"${mood === 'sad' ? ' style="filter:grayscale(1)"' : ''}/><circle cx="50" cy="50" r="46" fill="none" stroke="#2a1714" stroke-width="4"/>${extra}</svg>`;
 }
-const NAMES = { seguida: 'Seguida', full: 'Full', quadra: 'Quadra', quina: 'Quina', general: 'General', duplo: 'General duplo', mao: 'Bônus de mão' };
+const NAMES = { seguida: 'Seguida', full: 'Full', quadra: 'Quadra', quina: 'Quina', general: 'General', duplo: 'General duplo' };
 const SHORT = { seguida: 'Seg.', full: 'Full', quadra: 'Quad.', quina: 'Quina', general: 'Gen.', duplo: 'Duplo' };
 const houseName = (h) => NAMES[h] || `Casa do ${h[1]}`;
 const EXAMPLE = { seguida: [1, 2, 3, 4, 5], full: [3, 3, 3, 5, 5], quadra: [4, 4, 4, 4, 2], quina: [2, 2, 2, 2, 2], general: [5, 5, 5, 5, 5], duplo: [5, 5, 5, 5, 5] };
@@ -256,7 +256,7 @@ const SHEETS = {
     const title = from ? `Corrigir: ${houseName(h)}` : houseName(h);
     const help = num ? `Quantos dados com o número ${h[1]}?` : free ? HELP[h] : 'Só vale depois de marcar o General.';
     const opts = free ? G.options(game.rules, h).map((o) => `<button class="opt" ${tint(p.monster)} data-act="points" data-v="${o.points}" aria-label="${num ? `${o.count} dado${o.count > 1 ? 's' : ''}, ` : o.mao ? 'De mão, ' : ''}${o.points} pontos">${
-      num ? dice(Array(o.count).fill(h[1])) : `<span>${o.mao ? 'De mão<small>Saiu no primeiro lance</small>' : `${houseName(h)}<small>Marcação normal</small>`}</span>`}<b>${o.points}</b></button>`).join('') : '';
+      num ? dice(Array(o.count).fill(h[1])) : `<span>${o.mao ? 'De mão<small>Saiu no primeiro lance</small>' : `${houseName(h)}<small>Marcação simples</small>`}</span>`}<b>${o.points}</b></button>`).join('') : '';
     const mao = h === 'general' && !from && game.rules.maoVence ? '<button class="btn mao" data-act="mao">Saiu de mão! Vence na hora</button>' : '';
     const move = from && from === h && G.openHouses(game, p).length ? '<button class="btn" data-act="move">Era em outra casa</button>' : '';
     return `${head(title, help, p.monster)}${opts}${mao}${move}<button class="btn danger scratch" data-act="scratch">${BOMB}Zerar</button>`;
@@ -312,7 +312,7 @@ const SHEETS = {
       const hand = mao ? mao.points : h === 'general' && r.maoVence ? 'Vence!' : '–';
       return `<tr><th scope="row">${NAMES[h]}${dice(EXAMPLE[h])}<small>${HELP[h]}</small></th><td>${normal.points}</td><td>${hand}</td></tr>`;
     };
-    return `${head('Quanto vale cada casa', 'De mão é quando sai no primeiro lance.')}<table class="pts"><thead><tr><th>Casa</th><th>Normal</th><th>De mão</th></tr></thead><tbody>
+    return `${head('Quanto vale cada casa', 'De mão é quando sai no primeiro lance.')}<table class="pts"><thead><tr><th>Casa</th><th>Simples</th><th>De mão</th></tr></thead><tbody>
     <tr><th scope="row">1 a 6${dice([4, 4, 4])}<small>Some só os dados daquele número. Três dados 4 valem 12.</small></th><td colspan="2">Soma</td></tr>
     ${G.houses(r).filter((h) => !G.isNumber(h)).map(row).join('')}</tbody></table><button class="btn go" data-act="close">Entendi</button>`;
   },
@@ -331,9 +331,13 @@ const SHEETS = {
   crop: (s) => `${head('Ajuste a foto', `Arraste para centralizar.${s.queue.length ? ` Depois, mais ${s.queue.length}.` : ''}`)}<canvas id="crop" width="256" height="256" role="img" aria-label="Prévia da foto"></canvas>
     <label class="field">Tamanho<input id="zoom" type="range" min="1" max="4" step="0.05" value="${s.zoom}"></label><button class="btn" data-act="turn">${ICON.turn}Girar</button><button class="btn go" data-act="crop-ok">Usar foto</button>`,
   rules: () => {
-    const row = (k) => `<div class="rule"><span>${NAMES[k]}</span><span class="step"><button data-act="step" data-k="${k}" data-by="-5" aria-label="Diminuir ${NAMES[k]}">−</button><span>${k === 'mao' ? '+' : ''}${rules[k]}</span><button data-act="step" data-k="${k}" data-by="5" aria-label="Aumentar ${NAMES[k]}">+</button></span></div>`;
+    const step = (k, i) => {
+      const what = `${NAMES[k]} ${i ? 'de mão' : 'simples'}`;
+      return `<span class="step"><button data-act="step" data-k="${k}" data-i="${i}" data-by="-5" aria-label="Diminuir ${what}">−</button><span>${rules[k][i]}</span><button data-act="step" data-k="${k}" data-i="${i}" data-by="5" aria-label="Aumentar ${what}">+</button></span>`;
+    };
+    const row = (k) => `<div class="rule two"><span>${NAMES[k]}</span>${step(k, 0)}${step(k, 1)}</div>`;
     const sw = (k, title, text) => `<button class="rule switch" role="switch" aria-checked="${rules[k]}" data-act="toggle" data-k="${k}"><span>${title}<small>${text}</small></span></button>`;
-    return `${head('Regras', 'Combine antes de começar. Durante a partida elas não mudam.')}<div>${['seguida', 'full', 'quadra', 'quina', 'general', 'mao'].map(row).join('')}
+    return `${head('Regras', 'Combine antes de começar. Durante a partida elas não mudam.')}<div><div class="rule two titles"><span></span><span>Simples</span><span>De mão</span></div>${G.SPECIALS.map(row).join('')}
     ${sw('maoVence', 'General de mão vence na hora', 'Se ligar, a partida acaba quando ele sair.')}${sw('duplo', 'General duplo', 'Uma casa a mais, de 100 pontos.')}</div>
     <button class="btn go" data-act="close">Pronto</button><button class="btn" data-act="reset-rules">Voltar aos valores padrão</button>`;
   },
@@ -560,9 +564,9 @@ const ACTIONS = {
   turn: turnPhoto,
   'crop-ok': savePhoto,
   rules: () => open('rules', { keep: true }),
-  step: ({ k, by }) => {
-    rules = { ...rules, [k]: Math.min(200, Math.max(k === 'mao' ? 0 : 5, rules[k] + Number(by))) };
-    save(); renderSheet(); $(`[data-k="${k}"][data-by="${by}"]`).focus();
+  step: ({ k, i, by }) => {
+    rules = { ...rules, [k]: rules[k].map((v, n) => (n === Number(i) ? Math.min(200, Math.max(5, v + Number(by))) : v)) };
+    save(); renderSheet(); $(`[data-k="${k}"][data-i="${i}"][data-by="${by}"]`).focus();
   },
   toggle: ({ k }) => { rules = { ...rules, [k]: !rules[k] }; save(); renderSheet(); $(`[data-act=toggle][data-k="${k}"]`).focus(); },
   'reset-rules': () => { rules = structuredClone(G.DEFAULT_RULES); save(); renderSheet(); },
