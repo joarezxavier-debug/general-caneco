@@ -1,12 +1,12 @@
 import * as G from './game.js';
-import { MONSTERS, THEMES, THEME_SIZE, themeOf, monster } from './monsters.js';
+import { MONSTERS, THEMES, THEME_SIZE, themeOf as drawnTheme, monster as drawn } from './monsters.js';
 
 /* ---------- dados no aparelho ---------- */
 const read = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(`general.${key}`)) ?? fallback; } catch { return fallback; }
 };
 const write = (key, value) => {
-  try { localStorage.setItem(`general.${key}`, JSON.stringify(value)); } catch { /* navegação privada: joga sem salvar */ }
+  try { localStorage.setItem(`general.${key}`, JSON.stringify(value)); return true; } catch { return false; /* cheio ou navegação privada: joga sem salvar */ }
 };
 
 let game = G.migrate(read('game', null));
@@ -15,6 +15,7 @@ let lineup = read('lineup', []); // ids, na ordem de jogar
 let rules = { ...G.DEFAULT_RULES, ...read('rules2', {}) };
 let muted = read('muted', false);
 let theme = read('theme', 0); // último tema aberto
+let photos = read('photos', []); // { id: 'f…', src, t }: só neste aparelho
 let board = false; // placar completo aberto
 let sheet = null;
 let installEvent = null;
@@ -28,7 +29,22 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const byId = (id) => roster.find((p) => p.id === id);
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const tint = (m) => `style="--t:${MONSTERS[m].t}"`;
+// Personagem é um número (desenho) ou o id de uma foto cadastrada ('f…').
+const PHOTOS = THEMES.length; // posição da aba Fotos
+const MAX_PHOTOS = 24;
+const photoOf = (m) => photos.find((f) => f.id === m);
+const themeOf = (m) => (typeof m === 'string' ? PHOTOS : drawnTheme(m));
+const ground = (m) => (photoOf(m) || MONSTERS[m] || MONSTERS[0]).t;
+const tint = (m) => `style="--t:${ground(m)}"`;
+let clip = 0;
+function monster(m, mood) {
+  const f = photoOf(m);
+  if (!f) return drawn(MONSTERS[m] ? m : 0, mood);
+  const id = `f${clip++}`;
+  const extra = mood === 'happy' ? '<path d="M14 2l4 10 10 4-10 4-4 10-4-10-10-4 10-4zM87 62l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#ffc629" stroke="#2a1714" stroke-width="2"/>'
+    : mood === 'sad' ? '<path d="M72 50q-12 18 0 23 12-5 0-23z" fill="#4db4ff" stroke="#2a1714" stroke-width="2"/>' : '';
+  return `<svg class="monster" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="${id}"><circle cx="50" cy="50" r="46"/></clipPath></defs><image href="${esc(f.src)}" x="4" y="4" width="92" height="92" clip-path="url(#${id})"${mood === 'sad' ? ' style="filter:grayscale(1)"' : ''}/><circle cx="50" cy="50" r="46" fill="none" stroke="#2a1714" stroke-width="4"/>${extra}</svg>`;
+}
 const NAMES = { seguida: 'Seguida', full: 'Full', quadra: 'Quadra', quina: 'Quina', general: 'General', duplo: 'General duplo', mao: 'Bônus de mão' };
 const SHORT = { seguida: 'Seg.', full: 'Full', quadra: 'Quad.', quina: 'Quina', general: 'Gen.', duplo: 'Duplo' };
 const houseName = (h) => NAMES[h] || `Casa do ${h[1]}`;
@@ -121,7 +137,7 @@ function homeView() {
   <h1>General</h1><p class="lead">Quem vai jogar? De 2 a 8 pessoas.</p>
   <div class="people">${people.map((p) => `<button class="person" ${tint(p.monster)} data-act="edit" data-id="${p.id}" aria-label="Mudar ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span><small>${wins(p.wins)}</small></button>`).join('')}
   ${room ? '<button class="person add" data-act="add"><b>+</b>Jogador</button>' : ''}</div>
-  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button></div>
+  <div class="row">${people.length > 1 ? '<button class="btn" data-act="shuffle">Sortear ordem</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button></div>
   ${known.length && room ? `<section class="known"><h2>Já jogaram antes</h2><div class="chips">${known.map((p) => `<button class="chip" data-act="join" data-id="${p.id}">${face(p.monster)}<span>${esc(p.name)}<small>${wins(p.wins)}</small></span></button>`).join('')}</div></section>` : ''}
   ${installHint()}</div>
   <div class="bar"><div><button class="btn go" data-act="start" ${people.length < 2 ? 'disabled' : ''}>${people.length < 2 ? `Falta${people.length ? ' 1 jogador' : 'm 2 jogadores'}` : 'Jogar'}</button></div></div>`;
@@ -176,7 +192,7 @@ function endView() {
 
 function render() {
   const view = !game ? homeView : board ? boardView : game.ended ? endView : playView;
-  const color = !game ? '#ffc629' : board ? '#ffc629' : MONSTERS[(game.ended ? G.winners(game)[0] : G.current(game)).monster].t;
+  const color = !game ? '#ffc629' : board ? '#ffc629' : ground((game.ended ? G.winners(game)[0] : G.current(game)).monster);
   document.documentElement.style.setProperty('--bg', color);
   $('meta[name=theme-color]').content = color;
   $('#app').innerHTML = view();
@@ -224,10 +240,14 @@ const SHEETS = {
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
     <label class="field">Nome<input id="name" name="name" maxlength="12" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(s.name)}"></label>
     ${s.err ? `<p class="err" role="alert">${s.err}</p>` : ''}
-    <div class="tabs" role="group" aria-label="Tema dos personagens">${THEMES.map((t, n) => `<button type="button" data-act="theme" data-n="${n}" aria-pressed="${n === theme}">${t.name}</button>`).join('')}</div>
-    <div class="pick" role="group" aria-label="Escolha o personagem">${MONSTERS.map((m, i) => (themeOf(i) !== theme ? '' : `<button type="button" ${tint(i)} data-act="pick" data-m="${i}" aria-label="${m.name}" aria-pressed="${i === s.monster}" ${taken(s.id).has(i) ? 'disabled' : ''}>${monster(i, i === s.monster ? 'happy' : 'normal')}</button>`)).join('')}</div>
+    <div class="tabs" role="group" aria-label="Tema dos personagens">${[...THEMES, { name: 'Fotos' }].map((t, n) => `<button type="button" data-act="theme" data-n="${n}" aria-pressed="${n === theme}">${t.name}</button>`).join('')}</div>
+    <div class="pick" role="group" aria-label="Escolha o personagem">${theme === PHOTOS ? photos.map((f, i) => `<button type="button" ${tint(f.id)} data-act="pick" data-m="${f.id}" aria-label="Foto ${i + 1}" aria-pressed="${f.id === s.monster}" ${taken(s.id).has(f.id) ? 'disabled' : ''}>${monster(f.id)}</button>`).join('') + addPhoto() : MONSTERS.map((m, i) => (themeOf(i) !== theme ? '' : `<button type="button" ${tint(i)} data-act="pick" data-m="${i}" aria-label="${m.name}" aria-pressed="${i === s.monster}" ${taken(s.id).has(i) ? 'disabled' : ''}>${monster(i, i === s.monster ? 'happy' : 'normal')}</button>`)).join('')}</div>
     <button class="btn go">Pronto</button>
     ${s.id ? '<div class="row"><button type="button" class="btn" data-act="bench">Não vai jogar</button><button type="button" class="btn danger" data-act="forget">Apagar</button></div>' : ''}</form>`,
+  gallery: () => `${head('Fotos', 'Viram personagens do jogo. Ficam só neste aparelho.')}<div class="pick">${photos.map((f, i) => `<button ${tint(f.id)} data-act="photo" data-id="${f.id}" aria-label="Foto ${i + 1}, apagar">${monster(f.id)}</button>`).join('')}${addPhoto()}</div>${photos.length ? '<p class="note">Toque em uma foto para apagar.</p>' : ''}<button class="btn go" data-act="close">Pronto</button>`,
+  photo: ({ id }) => `${head('Apagar esta foto?', roster.some((p) => p.monster === id) ? 'Quem usa esta foto vai ganhar outro personagem.' : 'Ela sai só do jogo, não da sua galeria.')}<div style="width:150px;margin:auto">${monster(id)}</div><button class="btn danger" data-act="photo-yes">Sim, apagar</button><button class="btn" data-act="gallery">Não</button>`,
+  crop: (s) => `${head('Ajuste a foto', `Arraste para centralizar.${s.queue.length ? ` Depois, mais ${s.queue.length}.` : ''}`)}<canvas id="crop" width="256" height="256" role="img" aria-label="Prévia da foto"></canvas>
+    <label class="field">Tamanho<input id="zoom" type="range" min="1" max="4" step="0.05" value="${s.zoom}"></label><button class="btn go" data-act="crop-ok">Usar foto</button>`,
   rules: () => {
     const row = (k) => `<div class="rule"><span>${NAMES[k]}</span><span class="step"><button data-act="step" data-k="${k}" data-by="-5" aria-label="Diminuir ${NAMES[k]}">−</button><span>${k === 'mao' ? '+' : ''}${rules[k]}</span><button data-act="step" data-k="${k}" data-by="5" aria-label="Aumentar ${NAMES[k]}">+</button></span></div>`;
     const sw = (k, title, text) => `<button class="rule switch" role="switch" aria-checked="${rules[k]}" data-act="toggle" data-k="${k}"><span>${title}<small>${text}</small></span></button>`;
@@ -238,7 +258,12 @@ const SHEETS = {
 };
 const sad = (id) => `<div style="width:120px;margin:auto">${monster(game.players.find((q) => q.id === id).monster, 'sad')}</div>`;
 const taken = (exceptId) => new Set(lineup.filter((id) => id !== exceptId).map((id) => byId(id).monster));
-const freeMonster = (id, n = theme) => THEMES[n].from + Array.from({ length: THEME_SIZE }, (_, i) => i).find((i) => !taken(id).has(THEMES[n].from + i));
+const addPhoto = () => (photos.length < MAX_PHOTOS ? '<label class="addphoto"><b>+</b>Foto<input id="file" type="file" accept="image/*" multiple></label>' : '');
+function freeMonster(id, n = theme) {
+  const used = taken(id);
+  const list = n === PHOTOS ? photos.map((f) => f.id) : Array.from({ length: THEME_SIZE }, (_, i) => THEMES[n].from + i);
+  return list.find((m) => !used.has(m)) ?? freeMonster(id, 0);
+}
 
 function renderSheet() {
   const d = $('#sheet');
@@ -246,10 +271,92 @@ function renderSheet() {
   const top = d.scrollTop;
   d.innerHTML = `<div class="sheet">${SHEETS[sheet.type](sheet)}</div>`;
   if (!d.open) d.showModal();
+  if (sheet.type === 'crop') drawCrop();
   d.scrollTop = sheet.keep ? top : 0;
 }
 const open = (type, data = {}) => { sheet = { type, ...data }; renderSheet(); };
 const close = () => { sheet = null; renderSheet(); };
+
+/* ---------- fotos ---------- */
+/** Abre um arquivo e reduz para no máximo 1024 px, para o ajuste ficar leve. */
+async function openImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+async function nextPhoto(queue, back) {
+  let failed = false;
+  while (queue.length && photos.length < MAX_PHOTOS) {
+    const file = queue.shift();
+    try {
+      const img = await openImage(file);
+      open('crop', { img, queue, back, zoom: 1, x: 0.5, y: 0.5 });
+      if (failed) pop('Uma imagem não abriu.', 'msg');
+      return;
+    } catch { failed = true; }
+  }
+  sheet = back; renderSheet();
+  const msg = failed ? 'Não deu para abrir essa imagem.' : queue.length ? `Cabem ${MAX_PHOTOS} fotos. Apague alguma.` : '';
+  if (msg) notice(msg);
+}
+
+/** Aviso dentro da folha: a folha fica por cima das animações da tela. */
+function notice(msg) {
+  const p = document.createElement('p');
+  p.className = 'err'; p.setAttribute('role', 'alert'); p.textContent = msg;
+  $('.sheet header').after(p);
+}
+
+function drawCrop() {
+  const { img, zoom } = sheet;
+  const side = Math.min(img.width, img.height) / zoom;
+  const keep = (v, size) => Math.min(1 - side / size / 2, Math.max(side / size / 2, v));
+  sheet.x = keep(sheet.x, img.width); sheet.y = keep(sheet.y, img.height);
+  sheet.side = side;
+  const g = $('#crop').getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256);
+  g.drawImage(img, sheet.x * img.width - side / 2, sheet.y * img.height - side / 2, side, side, 0, 0, 256, 256);
+}
+
+function savePhoto() {
+  const { back, queue } = sheet;
+  const photo = { id: `f${newId()}`, src: $('#crop').toDataURL('image/jpeg', 0.82), t: MONSTERS[(photos.length * 5) % 12].t };
+  if (!write('photos', [...photos, photo])) { notice('Sem espaço neste aparelho. Apague alguma foto.'); return; }
+  photos = [...photos, photo];
+  if (back.type === 'person') back.monster = photo.id;
+  nextPhoto(queue, back);
+}
+
+let drag = null;
+document.addEventListener('pointerdown', (e) => {
+  if (e.target.id !== 'crop') return;
+  drag = { x: e.clientX, y: e.clientY };
+  e.target.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag || sheet?.type !== 'crop') return;
+  const k = sheet.side / $('#crop').clientWidth;
+  sheet.x -= ((e.clientX - drag.x) * k) / sheet.img.width;
+  sheet.y -= ((e.clientY - drag.y) * k) / sheet.img.height;
+  drag = { x: e.clientX, y: e.clientY };
+  drawCrop();
+});
+for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => { drag = null; });
+document.addEventListener('input', (e) => { if (e.target.id === 'zoom') { sheet.zoom = Number(e.target.value); drawCrop(); } });
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'file' || !e.target.files.length) return;
+  if (sheet.type === 'person') sheet.name = $('#name').value;
+  nextPhoto([...e.target.files], sheet);
+});
 
 /* ---------- ações ---------- */
 function update(next) {
@@ -304,11 +411,11 @@ function submitPerson() {
 }
 
 const ACTIONS = {
-  close, back: () => open('score', sheet.prev),
-  add: () => { open('person', { name: '', monster: freeMonster() }); $('#name').focus(); },
+  close: () => { if (sheet?.type === 'crop') { sheet = sheet.back; renderSheet(); } else close(); }, back: () => open('score', sheet.prev),
+  add: () => { const m = freeMonster(); theme = themeOf(m); open('person', { name: '', monster: m }); $('#name').focus(); },
   edit: ({ id }) => { theme = themeOf(byId(id).monster); open('person', { ...byId(id) }); },
   theme: ({ n }) => { sheet.name = $('#name').value; theme = Number(n); if (themeOf(sheet.monster) !== theme) sheet.monster = freeMonster(sheet.id); sheet.keep = true; save(); renderSheet(); $(`[data-n="${n}"]`).focus(); },
-  pick: ({ m }) => { sheet.name = $('#name').value; sheet.monster = Number(m); sheet.keep = true; renderSheet(); $(`[data-m="${m}"]`).focus(); },
+  pick: ({ m }) => { sheet.name = $('#name').value; sheet.monster = photoOf(m) ? m : Number(m); sheet.keep = true; renderSheet(); $(`[data-m="${m}"]`).focus(); },
   bench: () => { lineup = lineup.filter((id) => id !== sheet.id); sheet = null; save(); render(); },
   forget: () => open('forget', { id: sheet.id }),
   'forget-yes': () => { const { id } = sheet; sheet = null; lineup = lineup.filter((x) => x !== id); roster = roster.filter((p) => p.id !== id); save(); render(); },
@@ -317,6 +424,16 @@ const ACTIONS = {
     for (let i = lineup.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lineup[i], lineup[j]] = [lineup[j], lineup[i]]; }
     save(); render(); SOUND.mark(); pop(`${face(byId(lineup[0]).monster, 'happy')}${esc(byId(lineup[0]).name)} começa!`, 'msg');
   },
+  gallery: () => open('gallery'),
+  photo: ({ id }) => open('photo', { id }),
+  'photo-yes': () => {
+    const { id } = sheet;
+    photos = photos.filter((f) => f.id !== id);
+    write('photos', photos);
+    roster.forEach((p) => { if (p.monster === id) p.monster = freeMonster(p.id, 0); });
+    sheet = { type: 'gallery' }; save(); render();
+  },
+  'crop-ok': savePhoto,
   rules: () => open('rules', { keep: true }),
   step: ({ k, by }) => {
     rules = { ...rules, [k]: Math.min(200, Math.max(k === 'mao' ? 0 : 5, rules[k] + Number(by))) };
@@ -350,7 +467,7 @@ const ACTIONS = {
 };
 
 document.addEventListener('click', (e) => {
-  if (e.target.id === 'sheet') { close(); return; } // toque fora da folha
+  if (e.target.id === 'sheet') { if (sheet?.type !== 'crop') close(); return; } // toque fora da folha
   const b = e.target.closest('[data-act]');
   if (b && !b.disabled) ACTIONS[b.dataset.act](b.dataset);
 });

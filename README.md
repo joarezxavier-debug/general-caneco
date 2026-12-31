@@ -22,6 +22,6 @@ Sem dependências e sem etapa de build. Para publicar, use o GitHub Pages aponta
 - `monsters.js`: os personagens em SVG, em temas de 12 (Monstrinhos e Fofinhos), todos originais.
 - `sw.js`: funcionamento sem internet. Arquivo novo precisa entrar na lista `FILES`.
 
-Nomes, vitórias e a partida em andamento ficam só no `localStorage` do aparelho.
+Nomes, vitórias, fotos e a partida em andamento ficam só no `localStorage` do aparelho.
 
 A fonte Fredoka é distribuída sob a licença em `fonts/LICENSE-Fredoka.txt`.
