@@ -144,3 +144,6 @@ tfoot td,tfoot th{height:54px;background:var(--ink);color:#fff;font-size:var(--f
 .sheet .btn:not(.go,.danger,.mao){background:#f0e2c8}
 .moves .btn.btn.btn{background:var(--t)}
 @media(max-width:359px){.mini{padding-inline:3px;column-gap:2px;grid-template-columns:20px minmax(0,1fr)}.mini i{width:20px;height:20px}.mini b{font-size:21px}.bar .btn:not(.icon) svg{display:none}}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:#f0e2c8;border-radius:18px;padding:4px}
+.tabs button{min-height:46px;border-radius:14px;font-weight:600}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#fff}

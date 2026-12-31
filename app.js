@@ -1,5 +1,5 @@
 import * as G from './game.js';
-import { MONSTERS, monster } from './monsters.js';
+import { MONSTERS, THEMES, THEME_SIZE, themeOf, monster } from './monsters.js';
 
 /* ---------- dados no aparelho ---------- */
 const read = (key, fallback) => {
@@ -14,12 +14,13 @@ let roster = read('roster', []); // { id, name, monster, wins }
 let lineup = read('lineup', []); // ids, na ordem de jogar
 let rules = { ...G.DEFAULT_RULES, ...read('rules2', {}) };
 let muted = read('muted', false);
+let theme = read('theme', 0); // último tema aberto
 let board = false; // placar completo aberto
 let sheet = null;
 let installEvent = null;
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted); write('theme', theme);
 };
 
 /* ---------- utilidades ---------- */
@@ -155,7 +156,7 @@ function boardView() {
     return `<td ${cls(p)}>${v === undefined ? '' : `<button class="${v ? '' : 'zero'}" ${tint(p.monster)} data-act="fix" data-id="${p.id}" data-h="${h}" aria-label="Corrigir ${houseName(h)} de ${esc(p.name)}: ${v}">${v}</button>`}</td>`;
   }).join('')}</tr>`).join('')}</tbody>
   <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${cls(p)}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
-  <p class="note">Errou? Toque no número. Alguém vai sair? Toque no monstrinho.</p></div>
+  <p class="note">Errou? Toque no número. Alguém vai sair? Toque no personagem.</p></div>
   <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">Voltar</button></div></div>`;
 }
 
@@ -184,7 +185,7 @@ function render() {
 }
 
 /* ---------- folhas ---------- */
-const head = (title, text, m) => `<header>${m === undefined ? '' : face(m)}<div><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}</div><button class="x" data-act="close" aria-label="Fechar">${ICON.close}</button></header>`;
+const head = (title, text, m) => `<header>${m === undefined ? '' : face(m)}<div><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}</div><button type="button" class="x" data-act="close" aria-label="Fechar">${ICON.close}</button></header>`;
 
 const SHEETS = {
   // Escolher o resultado de uma casa (marcação nova ou correção).
@@ -223,7 +224,8 @@ const SHEETS = {
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
     <label class="field">Nome<input id="name" name="name" maxlength="12" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${esc(s.name)}"></label>
     ${s.err ? `<p class="err" role="alert">${s.err}</p>` : ''}
-    <div class="pick" role="group" aria-label="Escolha o monstrinho">${MONSTERS.map((m, i) => `<button type="button" ${tint(i)} data-act="pick" data-m="${i}" aria-label="${m.name}" aria-pressed="${i === s.monster}" ${taken(s.id).has(i) ? 'disabled' : ''}>${monster(i, i === s.monster ? 'happy' : 'normal')}</button>`).join('')}</div>
+    <div class="tabs" role="group" aria-label="Tema dos personagens">${THEMES.map((t, n) => `<button type="button" data-act="theme" data-n="${n}" aria-pressed="${n === theme}">${t.name}</button>`).join('')}</div>
+    <div class="pick" role="group" aria-label="Escolha o personagem">${MONSTERS.map((m, i) => (themeOf(i) !== theme ? '' : `<button type="button" ${tint(i)} data-act="pick" data-m="${i}" aria-label="${m.name}" aria-pressed="${i === s.monster}" ${taken(s.id).has(i) ? 'disabled' : ''}>${monster(i, i === s.monster ? 'happy' : 'normal')}</button>`)).join('')}</div>
     <button class="btn go">Pronto</button>
     ${s.id ? '<div class="row"><button type="button" class="btn" data-act="bench">Não vai jogar</button><button type="button" class="btn danger" data-act="forget">Apagar</button></div>' : ''}</form>`,
   rules: () => {
@@ -236,7 +238,7 @@ const SHEETS = {
 };
 const sad = (id) => `<div style="width:120px;margin:auto">${monster(game.players.find((q) => q.id === id).monster, 'sad')}</div>`;
 const taken = (exceptId) => new Set(lineup.filter((id) => id !== exceptId).map((id) => byId(id).monster));
-const freeMonster = (id) => MONSTERS.findIndex((_, i) => !taken(id).has(i));
+const freeMonster = (id, n = theme) => THEMES[n].from + Array.from({ length: THEME_SIZE }, (_, i) => i).find((i) => !taken(id).has(THEMES[n].from + i));
 
 function renderSheet() {
   const d = $('#sheet');
@@ -304,12 +306,13 @@ function submitPerson() {
 const ACTIONS = {
   close, back: () => open('score', sheet.prev),
   add: () => { open('person', { name: '', monster: freeMonster() }); $('#name').focus(); },
-  edit: ({ id }) => open('person', { ...byId(id) }),
+  edit: ({ id }) => { theme = themeOf(byId(id).monster); open('person', { ...byId(id) }); },
+  theme: ({ n }) => { sheet.name = $('#name').value; theme = Number(n); if (themeOf(sheet.monster) !== theme) sheet.monster = freeMonster(sheet.id); sheet.keep = true; save(); renderSheet(); $(`[data-n="${n}"]`).focus(); },
   pick: ({ m }) => { sheet.name = $('#name').value; sheet.monster = Number(m); sheet.keep = true; renderSheet(); $(`[data-m="${m}"]`).focus(); },
   bench: () => { lineup = lineup.filter((id) => id !== sheet.id); sheet = null; save(); render(); },
   forget: () => open('forget', { id: sheet.id }),
   'forget-yes': () => { const { id } = sheet; sheet = null; lineup = lineup.filter((x) => x !== id); roster = roster.filter((p) => p.id !== id); save(); render(); },
-  join: ({ id }) => { const p = byId(id); if (taken(id).has(p.monster)) p.monster = freeMonster(id); lineup.push(id); save(); render(); },
+  join: ({ id }) => { const p = byId(id); if (taken(id).has(p.monster)) p.monster = freeMonster(id, themeOf(p.monster)); lineup.push(id); save(); render(); },
   shuffle: () => {
     for (let i = lineup.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lineup[i], lineup[j]] = [lineup[j], lineup[i]]; }
     save(); render(); SOUND.mark(); pop(`${face(byId(lineup[0]).monster, 'happy')}${esc(byId(lineup[0]).name)} começa!`, 'msg');

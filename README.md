@@ -19,7 +19,7 @@ Sem dependências e sem etapa de build. Para publicar, use o GitHub Pages aponta
 
 - `game.js`: regras, em funções puras. É o que os testes cobrem.
 - `app.js`: telas, toques, som e o que fica salvo no aparelho.
-- `monsters.js`: os 12 monstrinhos em SVG.
+- `monsters.js`: os personagens em SVG, em temas de 12 (Monstrinhos e Fofinhos), todos originais.
 - `sw.js`: funcionamento sem internet. Arquivo novo precisa entrar na lista `FILES`.
 
 Nomes, vitórias e a partida em andamento ficam só no `localStorage` do aparelho.
