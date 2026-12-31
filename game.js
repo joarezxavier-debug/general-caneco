@@ -66,15 +66,20 @@ function change(game, edit) {
   return next;
 }
 
-function advance(game) {
+/** Posição de quem joga depois da vez atual, ou -1 se ninguém tem casa livre. */
+export function nextTurn(game) {
   const n = game.players.length;
-  if (active(game).length < 2) { game.ended = true; return; }
   for (let step = 1; step <= n; step++) {
     const i = (game.turn + step) % n;
     const p = game.players[i];
-    if (!p.out && openHouses(game, p).length) { game.turn = i; return; }
+    if (!p.out && openHouses(game, p).length) return i;
   }
-  game.ended = true;
+  return -1;
+}
+
+function advance(game) {
+  const i = active(game).length < 2 ? -1 : nextTurn(game);
+  if (i < 0) game.ended = true; else game.turn = i;
 }
 
 function checkPoints(rules, player, house, points) {
