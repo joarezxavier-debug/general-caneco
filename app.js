@@ -160,7 +160,7 @@ function playView() {
   const p = G.current(game);
   const n = game.players.length;
   return `<div class="wrap"><div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${game.players.map((q, i) =>
-    `<div class="mini ${i === game.turn ? 'now' : ''} ${q.out ? 'out' : ''}">${face(q.monster)}<span>${esc(q.name)}</span><b>${G.total(q)}</b></div>`).join('')}</div>
+    `<button class="mini ${i === game.turn ? 'now' : ''} ${q.out ? 'out' : ''}" data-act="peek" data-id="${q.id}" aria-label="Ver ${esc(q.name)}: ${G.total(q)} pontos">${face(q.monster)}<span>${esc(q.name)}</span><b>${G.total(q)}</b></button>`).join('')}</div>
   <div class="turn">${face(p.monster)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1></div><strong>${G.total(p)}<small>pontos</small></strong></div>
   <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div>
   <button class="btn values" data-act="values">Quanto vale?</button></div>
@@ -183,7 +183,7 @@ function boardView() {
     return now && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : now ? `<div class="used">${text}</div>` : text;
   };
   return `<div class="wrap score ${now ? 'live' : ''}">${now ? `<div class="turn">${face(now.monster)}<div><p>É a vez de</p><h1>${esc(now.name)}</h1></div><strong>${G.total(now)}<small>pontos</small></strong></div>` : '<h2 class="sr">Placar</h2>'}
-  <table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}><button data-act="player" data-id="${p.id}" aria-label="${esc(p.name)}, opções">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>
+  <table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}><button data-act="peek" data-id="${p.id}" aria-label="Ver ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>
   <tbody>${G.houses(game.rules).map((h) => `<tr><th>${label(h)}</th>${ps.map((p) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}</tr>`).join('')}</tbody>
   <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${col(p, !p.out && best > 0 && G.total(p) === best ? 'best' : '')}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
   <p class="note">${now ? 'Toque no + para marcar ou em um número para corrigir.' : 'Errou? Toque no número para corrigir.'}</p></div>
@@ -242,13 +242,30 @@ const SHEETS = {
     return `${head('Qual era a casa certa?', '', p.monster)}<div class="moves" ${tint(p.monster)}>${G.openHouses(game, p).map((h) => `<button class="btn" data-act="move-to" data-h="${h}">${houseName(h)}</button>`).join('')}</div>`;
   },
   mao: () => `${head('General de mão?', 'Cinco números 5 no primeiro lance. A partida acaba agora.', G.current(game).monster)}<button class="btn go" data-act="mao-yes">Sim, ${esc(G.current(game).name)} venceu!</button><button class="btn" data-act="close">Não, voltar</button>`,
+  peek: ({ id }) => {
+    const p = game.players.find((q) => q.id === id);
+    const rank = G.ranking(game);
+    const mine = rank.find((x) => x.player.id === id);
+    const gap = mine && rank[0].points - mine.points;
+    const lead = rank.filter((x) => x.points === rank[0].points).length;
+    const place = !mine ? 'Saiu da partida' : gap > 0 ? `${mine.place}º lugar, ${gap} ponto${gap > 1 ? 's' : ''} atrás` : lead > 1 ? 'Empate na frente' : 'Está na frente!';
+    const open = G.openHouses(game, p);
+    const item = (h, value) => `<li>${G.isNumber(h) ? die(h[1]) : ''}<span>${G.isNumber(h) ? '<span class="sr">' + houseName(h) + '</span>' : NAMES[h]}</span><b>${value}</b></li>`;
+    const done = G.houses(game.rules).filter((h) => G.isFilled(p, h));
+    return `<div class="faces" role="group" aria-label="Escolha o jogador">${game.players.map((q) => `<button ${tint(q.monster)} data-act="peek" data-id="${q.id}" aria-pressed="${q === p}" aria-label="${esc(q.name)}">${monster(q.monster)}</button>`).join('')}</div>
+    ${head(esc(p.name), place)}
+    <div class="sum" ${tint(p.monster)}><p><b>${G.total(p)}</b>pontos</p>${open.length && !p.out ? `<p><b>${G.potential(game, p)}</b>se acertar tudo</p>` : ''}</div>
+    ${open.length && !p.out ? `<h3>Falta${open.length > 1 ? 'm' : ''} ${open.length} casa${open.length > 1 ? 's' : ''}</h3><ul class="left">${open.map((h) => item(h, `até ${G.best(game, p, h)}`)).join('')}</ul>` : ''}
+    ${done.length ? `<h3>Já marcou</h3><ul class="left got">${done.map((h) => item(h, p.scores[h])).join('')}</ul>` : ''}
+    <button class="btn go" data-act="close">Voltar ao jogo</button>${p.out || game.ended ? '' : '<button class="btn danger" data-act="player">Sair da partida</button>'}`;
+  },
   player: ({ id }) => {
     const p = game.players.find((q) => q.id === id);
     if (p.out) return `${head(esc(p.name), 'Saiu da partida. Para voltar, use Desfazer.', p.monster)}<button class="btn" data-act="close">Entendi</button>`;
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu', live ? 'Alguém vai sair? Toque no personagem, no topo da tabela.' : 'Alguém vai sair? Abra o placar e toque no personagem.')}<button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
+  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -510,7 +527,8 @@ const ACTIONS = {
   undo: () => { game = G.undo(game); sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
   board: () => { if (game.ended) board = true; else live = true; save(); render(); scrollTo(0, 0); },
   'close-board': () => { if (game.ended) board = false; else live = false; save(); render(); scrollTo(0, 0); },
-  player: ({ id }) => open('player', { id }),
+  peek: ({ id }) => { open('peek', { id }); $('.faces [aria-pressed=true]').focus(); },
+  player: () => open('player', { id: sheet.id }),
   leave: () => update(G.leave(game, sheet.id)),
   menu: () => open('menu'),
   mute: () => { muted = !muted; save(); close(); SOUND.mark(); pop(muted ? 'Som desligado' : 'Som ligado', 'msg'); },

@@ -135,6 +135,16 @@ export function undo(game) {
   return { ...history.pop(), history };
 }
 
+/** O máximo que uma casa livre ainda pode render ao jogador. */
+export function best(game, player, house) {
+  if (house === 'duplo' && player.scores.general === 0) return 0;
+  return Math.max(...options(game.rules, house).map((o) => o.points));
+}
+
+/** Total se o jogador acertar o máximo em todas as casas que faltam. */
+export const potential = (game, player) =>
+  total(player) + openHouses(game, player).reduce((sum, h) => sum + best(game, player, h), 0);
+
 /** Classificação com empates: [{ player, points, place }]. Quem saiu não entra. */
 export function ranking(game) {
   const list = active(game).map((player) => ({ player, points: total(player) }));

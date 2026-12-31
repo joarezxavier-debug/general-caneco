@@ -113,3 +113,15 @@ test('partida salva na primeira versão continua com a Quina disponível', () =>
   assert.equal(G.mark(g, 'quina', 50).players[0].scores.quina, 50);
   assert.equal(G.migrate(g), g);
 });
+
+test('pontos que ainda dá para fazer', () => {
+  let g = G.newGame(people(2));
+  // 1 a 6 com cinco dados (105) + especiais de mão (30 + 40 + 50 + 60 + 70)
+  assert.equal(G.potential(g, g.players[0]), 355);
+  g = G.mark(g, 'general', 0);
+  assert.equal(G.potential(g, g.players[0]), 285);
+  let d = G.newGame(people(2), rules({ duplo: true }));
+  assert.equal(G.potential(d, d.players[0]), 455);
+  d = G.mark(d, 'general', 0);
+  assert.equal(G.potential(d, d.players[0]), 285);
+});
