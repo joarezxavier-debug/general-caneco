@@ -64,6 +64,7 @@ const face = (m, mood) => `<i>${monster(m, mood)}</i>`;
 const icon = (d) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {
   undo: icon('M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-3'),
+  turn: icon('M20 5v6h-6M20 11a8 8 0 10-2 6'),
   close: icon('M6 6l12 12M18 6L6 18'),
   menu: icon('M4 7h16M4 12h16M4 17h16'),
 };
@@ -247,7 +248,7 @@ const SHEETS = {
   gallery: () => `${head('Fotos', 'Viram personagens do jogo. Ficam só neste aparelho.')}<div class="pick">${photos.map((f, i) => `<button ${tint(f.id)} data-act="photo" data-id="${f.id}" aria-label="Foto ${i + 1}, apagar">${monster(f.id)}</button>`).join('')}${addPhoto()}</div>${photos.length ? '<p class="note">Toque em uma foto para apagar.</p>' : ''}<button class="btn go" data-act="close">Pronto</button>`,
   photo: ({ id }) => `${head('Apagar esta foto?', roster.some((p) => p.monster === id) ? 'Quem usa esta foto vai ganhar outro personagem.' : 'Ela sai só do jogo, não da sua galeria.')}<div style="width:150px;margin:auto">${monster(id)}</div><button class="btn danger" data-act="photo-yes">Sim, apagar</button><button class="btn" data-act="gallery">Não</button>`,
   crop: (s) => `${head('Ajuste a foto', `Arraste para centralizar.${s.queue.length ? ` Depois, mais ${s.queue.length}.` : ''}`)}<canvas id="crop" width="256" height="256" role="img" aria-label="Prévia da foto"></canvas>
-    <label class="field">Tamanho<input id="zoom" type="range" min="1" max="4" step="0.05" value="${s.zoom}"></label><button class="btn go" data-act="crop-ok">Usar foto</button>`,
+    <label class="field">Tamanho<input id="zoom" type="range" min="1" max="4" step="0.05" value="${s.zoom}"></label><button class="btn" data-act="turn">${ICON.turn}Girar</button><button class="btn go" data-act="crop-ok">Usar foto</button>`,
   rules: () => {
     const row = (k) => `<div class="rule"><span>${NAMES[k]}</span><span class="step"><button data-act="step" data-k="${k}" data-by="-5" aria-label="Diminuir ${NAMES[k]}">−</button><span>${k === 'mao' ? '+' : ''}${rules[k]}</span><button data-act="step" data-k="${k}" data-by="5" aria-label="Aumentar ${NAMES[k]}">+</button></span></div>`;
     const sw = (k, title, text) => `<button class="rule switch" role="switch" aria-checked="${rules[k]}" data-act="toggle" data-k="${k}"><span>${title}<small>${text}</small></span></button>`;
@@ -325,6 +326,17 @@ function drawCrop() {
   const g = $('#crop').getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256);
   g.drawImage(img, sheet.x * img.width - side / 2, sheet.y * img.height - side / 2, side, side, 0, 0, 256, 256);
+}
+
+/** Gira um quarto de volta para a direita, mantendo o mesmo ponto no centro. */
+function turnPhoto() {
+  const { img, x, y } = sheet;
+  const c = document.createElement('canvas');
+  c.width = img.height; c.height = img.width;
+  const g = c.getContext('2d');
+  g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(img, 0, 0);
+  Object.assign(sheet, { img: c, x: 1 - y, y: x });
+  drawCrop();
 }
 
 function savePhoto() {
@@ -433,6 +445,7 @@ const ACTIONS = {
     roster.forEach((p) => { if (p.monster === id) p.monster = freeMonster(p.id, 0); });
     sheet = { type: 'gallery' }; save(); render();
   },
+  turn: turnPhoto,
   'crop-ok': savePhoto,
   rules: () => open('rules', { keep: true }),
   step: ({ k, by }) => {
