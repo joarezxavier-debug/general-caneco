@@ -274,3 +274,4 @@ td .bomb,.val .bomb{width:min(30px,80%);height:auto;aspect-ratio:1;opacity:.85}
 .after{font-size:15px!important;color:var(--soft);margin-top:2px}
 .die{overflow:visible}
 @media(min-width:700px) and (max-height:830px){.score thead i{width:42px;height:42px}.score tbody th i{width:28px;height:28px}}
+.version{text-align:center;color:var(--soft);font-size:14px;margin-top:14px}.sheet .version{margin:0}

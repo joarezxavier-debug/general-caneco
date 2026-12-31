@@ -13,6 +13,8 @@ npm start   # http://localhost:8000
 npm test    # testes das regras
 ```
 
+Antes de publicar, rode `npm run release`: é o número da versão que faz os celulares instalados se atualizarem. O teste falha se isso for esquecido.
+
 Sem dependências e sem etapa de build. Para publicar, use o GitHub Pages apontando para a raiz da branch `main`.
 
 ## Link de espectador

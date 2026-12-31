@@ -1,5 +1,6 @@
 import * as G from './game.js';
 import * as W from './watch.js';
+import { VERSION } from './version.js';
 import { MONSTERS, THEMES, THEME_SIZE, themeOf as drawnTheme, monster as drawn } from './monsters.js';
 
 /* ---------- dados no aparelho ---------- */
@@ -26,6 +27,7 @@ let link = 'wait'; // conexão: wait | ok | offline | limit
 let waiting = true; // espectador ainda sem nenhum placar
 let sheet = null;
 let installEvent = null;
+let newVersion = false; // versão nova já baixada, falta recarregar a página
 
 const save = () => {
   write('game', game); write('roster', roster); write('lineup', lineup); write('rules2', rules); write('muted', muted); write('theme', theme); write('live', live); write('share', share);
@@ -160,7 +162,7 @@ function homeView() {
   ${room ? '<button class="person add" data-act="add"><b>+</b>Jogador</button>' : ''}</div>
   <div class="row">${people.length > 1 ? '<button class="btn" data-act="order">Ordem de jogar</button>' : ''}<button class="btn" data-act="rules">Regras</button><button class="btn" data-act="gallery">Fotos</button><button class="btn" data-act="values">Quanto vale?</button></div>
   ${known.length && room ? `<section class="known"><h2>Já jogaram antes</h2><div class="chips">${known.map((p) => `<button class="chip" data-act="join" data-id="${p.id}">${face(p.monster)}<span>${esc(p.name)}<small>${wins(p.wins)}</small></span></button>`).join('')}</div></section>` : ''}
-  ${installHint()}</div>
+  ${installHint()}<p class="version">Versão ${VERSION}</p></div>
   <div class="bar"><div><button class="btn go" data-act="start" ${people.length < 2 ? 'disabled' : ''}>${people.length < 2 ? `Falta${people.length ? ' 1 jogador' : 'm 2 jogadores'}` : 'Jogar'}</button></div></div>`;
 }
 
@@ -232,6 +234,7 @@ function endView() {
 }
 
 function render() {
+  if (refresh()) return;
   const view = WATCH ? (game ? boardView : waitView) : !game ? homeView : (game.ended ? board : live) ? boardView : game.ended ? endView : playView;
   const color = !game || (game.ended && board && !WATCH) ? '#ffc629' : ground((game.ended ? G.winners(game)[0] : G.current(game)).monster);
   document.documentElement.style.setProperty('--bg', color);
@@ -292,7 +295,7 @@ const SHEETS = {
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button><button class="btn danger" data-act="quit">Encerrar a partida</button>`,
+  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -585,6 +588,7 @@ const ACTIONS = {
   player: () => open('player', { id: sheet.id }),
   leave: () => update(G.leave(game, sheet.id)),
   menu: () => open('menu'),
+  refresh: () => location.reload(),
   mute: () => { muted = !muted; save(); close(); SOUND.mark(); pop(muted ? 'Som desligado' : 'Som ligado', 'msg'); },
   quit: () => open('quit'), 'quit-yes': () => { closeGame(); save(); render(); scrollTo(0, 0); },
 };
@@ -606,7 +610,21 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if (!game && !sheet) render(); });
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+/** Recarrega para a versão nova sem atrapalhar: fora da partida, ou com o app em segundo plano. */
+function refresh() {
+  if (!newVersion || sheet || (game && !document.hidden)) return false;
+  newVersion = false;
+  location.reload();
+  return true;
+}
+const sw = navigator.serviceWorker;
+if (sw) {
+  const hadOne = !!sw.controller; // na primeira visita não há o que atualizar
+  sw.addEventListener('controllerchange', () => { if (hadOne) { newVersion = true; refresh(); } });
+  sw.register('sw.js', { updateViaCache: 'none' }).then((r) => {
+    document.addEventListener('visibilitychange', () => { if (document.hidden) refresh(); else r.update().catch(() => {}); });
+  }).catch(() => {});
+}
 addEventListener('hashchange', () => { if (W.parseLink(location.hash) || WATCH) location.reload(); });
 
 if (WATCH) {
