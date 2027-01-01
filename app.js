@@ -27,13 +27,14 @@ let link = 'wait'; // conexão: wait | ok | offline | limit
 let waiting = true; // espectador ainda sem nenhum placar
 let sheet = null;
 let motion = read('motion', true); // animações
+let race = read('race', true); // corrida no lugar da faixa de nomes
 let crying = null; // quem acabou de cair para último
 let cryTimer;
 let installEvent = null;
 let newVersion = false; // versão nova já baixada, falta recarregar a página
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules3', rules); write('muted', muted); write('theme', theme); write('live', live); write('motion', motion); write('share', share);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules3', rules); write('muted', muted); write('theme', theme); write('live', live); write('motion', motion); write('race', race); write('share', share);
   if (!WATCH) online.update(W.pack(game, drawingFor));
 };
 /** Quem usa foto aparece no link com um desenho livre. */
@@ -146,8 +147,6 @@ function confetti() {
 
 /* ---------- animações ---------- */
 const lively = () => motion && !matchMedia('(prefers-reduced-motion:reduce)').matches;
-const raceMedia = matchMedia('(min-width:700px) and (min-height:481px) and (orientation:landscape)');
-raceMedia.addEventListener('change', () => { if (game) render(); });
 const CROWN = '<svg class="crown" viewBox="0 0 60 40" aria-hidden="true"><path d="M5 36L2 9 17 20 30 3 43 20 58 9 55 36Z" fill="#ffc629" stroke="#2a1714" stroke-width="3" stroke-linejoin="round"/><circle cx="30" cy="27" r="4" fill="#d62f2b"/></svg>';
 
 /** Rosto conforme a colocação: primeiro comemora, último chora ao cair e depois fica emburrado. */
@@ -275,7 +274,7 @@ function playView() {
   const label = (q, place) => `data-act="peek" data-id="${q.id}" aria-label="Ver ${esc(q.name)}: ${place ? `${place}º lugar, ` : ''}${G.total(q)} pontos"`;
   const title = (q, place) => `<span>${place ? `<em>${place}º</em> ` : ''}${esc(q.name)}</span><b>${G.total(q)}</b>`;
   const finish = Math.max(200, rank[0].points * 1.08); // a pista cresce com o líder
-  const standings = raceMedia.matches
+  const standings = race
     ? `<div class="race" style="--n:${n}">${standing.map(({ player: q, place }) => `<button class="lane ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" ${tint(q.monster)} data-slide="lane-${q.id}" ${label(q, place)}>${title(q, place)}<div class="track"><div class="runner" data-slide="run-${q.id}" style="--at:${(G.total(q) / finish).toFixed(3)}">${feel(q, spirits)}</div></div></button>`).join('')}</div>`
     : `<div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${standing.map(({ player: q, place }) => `<button class="mini ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" data-slide="lane-${q.id}" ${label(q, place)}>${feel(q, spirits)}${title(q, place)}</button>`).join('')}</div>`;
   return `<div class="wrap play">${standings}
@@ -306,7 +305,7 @@ function boardView() {
   <tbody>${G.houses(game.rules).map((h) => `<tr><th>${label(h)}</th>${ps.map((p) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}</tr>`).join('')}</tbody>
   <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${col(p, !p.out && best > 0 && G.total(p) === best ? 'best' : '')}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
   <p class="note">${WATCH ? 'Toque em um jogador para ver o que falta.' : now ? 'Toque no + para marcar ou em um número para corrigir.' : 'Errou? Toque no número para corrigir.'}</p></div>
-  ${WATCH ? watchBar() : `<div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">${now ? 'Cartela' : 'Voltar'}</button>${now ? `<button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button>` : ''}</div></div>`}`;
+  ${WATCH ? watchBar() : `<div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">${now ? (race ? 'Corrida' : 'Cartela') : 'Voltar'}</button>${now ? `<button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button>` : ''}</div></div>`}`;
 }
 
 const winnerNames = () => new Intl.ListFormat('pt-BR').format(G.winners(game).map((p) => p.name));
@@ -390,7 +389,7 @@ const SHEETS = {
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="motion">${motion ? 'Desligar as animações' : 'Ligar as animações'}</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
+  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="race">${race ? 'Trocar a corrida pela faixa de nomes' : 'Mostrar a corrida'}</button><button class="btn" data-act="motion">${motion ? 'Desligar as animações' : 'Ligar as animações'}</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -695,6 +694,7 @@ const ACTIONS = {
   menu: () => open('menu'),
   refresh: () => location.reload(),
   mute: () => { muted = !muted; save(); close(); SOUND.mark(); pop(muted ? 'Som desligado' : 'Som ligado', 'msg'); },
+  race: () => { race = !race; live = false; sheet = null; save(); render(); scrollTo(0, 0); },
   motion: () => { motion = !motion; sheet = null; save(); render(); pop(motion ? 'Animações ligadas' : 'Animações desligadas', 'msg'); },
   quit: () => open('quit'), 'quit-yes': () => { closeGame(); save(); render(); scrollTo(0, 0); },
 };
