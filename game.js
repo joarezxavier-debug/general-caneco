@@ -170,3 +170,33 @@ export function ranking(game) {
 }
 
 export const winners = (game) => (game.ended ? ranking(game).filter((x) => x.place === 1).map((x) => x.player) : []);
+
+/** Quem comemora e quem sofre: { lead: [ids], last: id ou null }. */
+export function spirits(game) {
+  const list = ranking(game);
+  const top = list[0].points;
+  const bottom = list.at(-1).points;
+  if (top === bottom) return { lead: [], last: null };
+  const roundDone = list.every((x) => Object.keys(x.player.scores).length);
+  const tail = list.filter((x) => x.points === bottom);
+  return {
+    lead: list.filter((x) => x.points === top).map((x) => x.player.id),
+    last: roundDone && tail.length === 1 ? tail[0].player.id : null,
+  };
+}
+
+/** O momento mais importante de uma marcação, ou null: bomba, general, quina, lideranca, mao. */
+export function highlight(before, after, house, points) {
+  if (points === 0) return 'bomba';
+  if (house === 'general' || house === 'duplo') return 'general';
+  if (house === 'quina') return 'quina';
+  const me = current(before).id;
+  const { lead } = spirits(after);
+  const roundDone = active(after).every((p) => Object.keys(p.scores).length);
+  const old = spirits(before).lead;
+  if (roundDone && lead.length === 1 && lead[0] === me && !(old.length === 1 && old[0] === me)) return 'lideranca';
+  return isMao(before.rules, house, points) ? 'mao' : null;
+}
+
+export const isMao = (rules, house, points) =>
+  SPECIALS.includes(house) && points === rules[house][1] && points !== rules[house][0];

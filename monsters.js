@@ -75,17 +75,22 @@ function cuteFace(m, mood) {
   const eye = (x, s) => {
     const col = m.light ? '#fff' : ink;
     if (mood === 'happy') return `<path d="M${x - 7} 61Q${x} 49 ${x + 7} 61" fill="none" stroke="${col}" stroke-width="4.5" stroke-linecap="round"/>`;
+    if (mood === 'cry') return `<path d="M${x - 7} 55Q${x} 66 ${x + 7} 55" fill="none" stroke="${col}" stroke-width="4.5" stroke-linecap="round"/>${tear(x, 62)}`;
     const dot = `<ellipse cx="${x}" cy="58" rx="5.6" ry="7.2" fill="${col}"/>${m.light ? `<ellipse cx="${x}" cy="59" rx="3.6" ry="5" fill="${ink}"/>` : ''}<circle cx="${x - 1.6}" cy="55" r="2" fill="#fff"/>`;
+    if (mood === 'grumpy') return `${dot}<path d="M${x - 8} ${48 - 4 * s}L${x + 8} ${48 + 4 * s}" stroke="${col}" stroke-width="4" stroke-linecap="round"/>`;
     return mood === 'sad' ? `${dot}<path d="M${x - 7} ${46 + 3 * s}L${x + 7} ${46 - 3 * s}" stroke="${col}" stroke-width="3.5" stroke-linecap="round"/><path d="M${x + 6 * -s} 66q-5 8 0 10 5-2 0-10z" fill="#4db4ff"/>` : dot;
   };
   const y = m.mouthY || 74;
   const mouth = mood === 'happy' ? `<path d="M42 ${y - 1}H58Q57 ${y + 11} 50 ${y + 11}T42 ${y - 1}Z" fill="#8a2238"/><path d="M46 ${y + 8}q4-4 8 0-4 5-8 0z" fill="#ff8fa0"/>`
-    : mood === 'sad' ? `<path d="M43 ${y + 6}Q50 ${y - 2} 57 ${y + 6}" fill="none" stroke="${line}" stroke-width="3.2" stroke-linecap="round"/>`
+    : mood === 'cry' ? wail(y, 0.8) : mood === 'sad' || mood === 'grumpy' ? `<path d="M43 ${y + 6}Q50 ${y - 2} 57 ${y + 6}" fill="none" stroke="${line}" stroke-width="3.2" stroke-linecap="round"/>`
       : `<path d="M41 ${y}Q45.500 ${y + 7} 50 ${y} 54.500 ${y + 7} 59 ${y}" fill="none" stroke="${line}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`;
-  return `${pair('<ellipse cx="19" cy="71" rx="7" ry="4.500" fill="#ff6f91" opacity=".6"/>')}${eye(31, 1)}${eye(69, -1)}${mouth}`;
+  return `${pair('<ellipse cx="19" cy="71" rx="7" ry="4.500" fill="#ff6f91" opacity=".6"/>')}<g class="eyes">${eye(31, 1)}${eye(69, -1)}</g>${mouth}`;
 }
 
-/** mood: 'normal' | 'happy' | 'sad' */
+const tear = (x, y) => `<path class="tear" d="M${x} ${y}q-7 10 0 13 7-3 0-13z" fill="#4db4ff" stroke="#1b6fb5" stroke-width="1"/>`;
+const wail = (y, s = 1) => `<path d="M${50 - 13 * s} ${y + 15 * s}Q${50 - 14 * s} ${y - 2} 50 ${y - 2}T${50 + 13 * s} ${y + 15 * s}Q50 ${y + 9 * s} ${50 - 13 * s} ${y + 15 * s}Z" fill="#8a2238" stroke="#2a1714" stroke-width="2"/>`;
+
+/** mood: 'normal' | 'happy' | 'sad' | 'grumpy' (emburrado) | 'cry' (chorando) */
 export function monster(i, mood = 'normal') {
   const m = MONSTERS[i];
   const id = `m${uid++}`;
@@ -93,19 +98,20 @@ export function monster(i, mood = 'normal') {
   const ink = '#2a1714';
   const eyes = m.eyes.map(([x, y, r]) => {
     if (mood === 'happy') return `<path d="M${x - r} ${y + 3}Q${x} ${y - r * 1.5} ${x + r} ${y + 3}" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round"/>`;
+    if (mood === 'cry') return `<path d="M${x - r} ${y - 2}Q${x} ${y + r * 1.2} ${x + r} ${y - 2}" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round"/>${tear(x, y + 6)}`;
     const eye = `<circle cx="${x}" cy="${y}" r="${r}" fill="${m.iris || '#fff'}" stroke="${ink}" stroke-width="2"/><circle cx="${x}" cy="${y + (mood === 'sad' ? r * 0.35 : 0)}" r="${r * 0.52}" fill="${ink}"/><circle cx="${x - r * 0.2}" cy="${y - r * 0.2}" r="${r * 0.18}" fill="#fff"/>`;
-    if (mood !== 'sad') return eye;
-    const s = x === 50 ? 0 : x < 50 ? 1 : -1;
+    if (mood !== 'sad' && mood !== 'grumpy') return eye;
+    const s = (x === 50 ? 0 : x < 50 ? 1 : -1) * (mood === 'grumpy' ? -1.2 : 1);
     return `${eye}<path d="M${x - r - 1} ${y - r * 0.7 + 4 * s}L${x + r + 1} ${y - r * 0.7 - 4 * s}" stroke="${ink}" stroke-width="4" stroke-linecap="round"/>`;
   }).join('');
   const y = m.mouthY || Math.max(...m.eyes.map((e) => e[1] + e[2])) + 8;
-  const mouth = mood === 'sad'
+  const mouth = mood === 'cry' ? wail(y) : mood === 'sad' || mood === 'grumpy'
     ? `<path d="M40 ${y + 8}Q50 ${y - 2} 60 ${y + 8}" fill="none" stroke="${ink}" stroke-width="4" stroke-linecap="round"/>`
     : mood === 'happy'
       ? `<path d="M35 ${y - 1}H65Q63 ${y + 17} 50 ${y + 17}T35 ${y - 1}Z" fill="${ink}"/><path d="M43 ${y + 13}Q50 ${y + 6} 57 ${y + 13} 50 ${y + 19} 43 ${y + 13}Z" fill="#ff7d8c"/>`
       : `<path d="M39 ${y}Q50 ${y + 11} 61 ${y}" fill="none" stroke="${ink}" stroke-width="4" stroke-linecap="round"/>`;
-  const teeth = mood === 'sad' ? '' : m.fangs ? `<path d="M42 ${y + 2}l3 8 4-6zM58 ${y + 2}l-3 8-4-6z" fill="#fff"/>` : m.tooth ? `<path d="M46 ${y + 3}h8v7h-8z" fill="#fff"/>` : '';
-  return svg(m, id, eyes + mouth + teeth);
+  const teeth = ['sad', 'grumpy', 'cry'].includes(mood) ? '' : m.fangs ? `<path d="M42 ${y + 2}l3 8 4-6zM58 ${y + 2}l-3 8-4-6z" fill="#fff"/>` : m.tooth ? `<path d="M46 ${y + 3}h8v7h-8z" fill="#fff"/>` : '';
+  return svg(m, id, `<g class="eyes">${eyes}</g>${mouth}${teeth}`);
 }
 
 const svg = (m, id, face) => `<svg class="monster" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="${id}"><path d="${m.body}"/></clipPath></defs>${m.back}<path d="${m.body}" fill="${m.d}"/><g clip-path="url(#${id})"><path d="${m.body}" fill="${m.c}" transform="translate(-7 -6)"/></g>${face}</svg>`;

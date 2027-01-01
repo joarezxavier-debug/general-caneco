@@ -26,11 +26,14 @@ let share = WATCH ? null : read('share', null); // link de espectador ativo
 let link = 'wait'; // conexão: wait | ok | offline | limit
 let waiting = true; // espectador ainda sem nenhum placar
 let sheet = null;
+let motion = read('motion', true); // animações
+let crying = null; // quem acabou de cair para último
+let cryTimer;
 let installEvent = null;
 let newVersion = false; // versão nova já baixada, falta recarregar a página
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules3', rules); write('muted', muted); write('theme', theme); write('live', live); write('share', share);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules3', rules); write('muted', muted); write('theme', theme); write('live', live); write('motion', motion); write('share', share);
   if (!WATCH) online.update(W.pack(game, drawingFor));
 };
 /** Quem usa foto aparece no link com um desenho livre. */
@@ -60,6 +63,8 @@ function monster(m, mood) {
   if (!f) return drawn(MONSTERS[m] ? m : 0, mood);
   const id = `f${clip++}`;
   const extra = mood === 'happy' ? '<path d="M14 2l4 10 10 4-10 4-4 10-4-10-10-4 10-4zM87 62l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#ffc629" stroke="#2a1714" stroke-width="2"/>'
+    : mood === 'cry' ? '<path class="tear" d="M30 48q-10 14 0 19 10-5 0-19z" fill="#4db4ff" stroke="#1b6fb5" stroke-width="2"/><path class="tear" d="M70 48q-10 14 0 19 10-5 0-19z" fill="#4db4ff" stroke="#1b6fb5" stroke-width="2"/>'
+    : mood === 'grumpy' ? '<path d="M22 24a10 10 0 0115-9 14 14 0 0126-2 11 11 0 0115 11q0 7-8 7H30q-8 0-8-7z" fill="#5c6070" stroke="#2a1714" stroke-width="2"/>'
     : mood === 'sad' ? '<path d="M72 50q-12 18 0 23 12-5 0-23z" fill="#4db4ff" stroke="#2a1714" stroke-width="2"/>' : '';
   return `<svg class="monster" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="${id}"><circle cx="50" cy="50" r="46"/></clipPath></defs><image href="${esc(f.src)}" x="4" y="4" width="92" height="92" clip-path="url(#${id})"${mood === 'sad' ? ' style="filter:grayscale(1)"' : ''}/><circle cx="50" cy="50" r="46" fill="none" stroke="#2a1714" stroke-width="4"/>${extra}</svg>`;
 }
@@ -107,7 +112,22 @@ function notes(list, type = 'triangle') {
     });
   } catch { /* sem áudio */ }
 }
+function boom() {
+  if (muted) return;
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    const t = audio.currentTime + 0.45; // junto com a explosão na tela
+    const noise = audio.createBuffer(1, audio.sampleRate * 0.9, audio.sampleRate);
+    noise.getChannelData(0).forEach((_, i, a) => { a[i] = (Math.random() * 2 - 1) * (1 - i / a.length) ** 3; });
+    const src = audio.createBufferSource(); src.buffer = noise;
+    const low = audio.createBiquadFilter(); low.type = 'lowpass'; low.frequency.setValueAtTime(900, t); low.frequency.exponentialRampToValueAtTime(60, t + 0.8);
+    const g = audio.createGain(); g.gain.value = 0.7;
+    src.connect(low).connect(g).connect(audio.destination); src.start(t);
+  } catch { /* sem áudio */ }
+}
 const SOUND = {
+  boom, party: () => notes([523, 659, 784, 1047, 784, 1047, 1319, 1568]),
   mark: () => notes([523, 659]), big: () => notes([523, 659, 784, 1047]),
   sad: () => notes([150, 95, 60, 45], 'sawtooth'), win: () => notes([523, 523, 659, 784, 659, 784, 1047]), undo: () => notes([440, 349]),
 };
@@ -123,6 +143,74 @@ function confetti() {
     `<div class="conf" style="left:${Math.random() * 100}%;background:${colors[i % 12]};--x:${Math.random() * 120 - 60}px;animation-delay:${Math.random()}s"></div>`).join('');
   setTimeout(() => $('#cheer').querySelectorAll('.conf').forEach((e) => e.remove()), 4200);
 }
+
+/* ---------- animações ---------- */
+const lively = () => motion && !matchMedia('(prefers-reduced-motion:reduce)').matches;
+const raceMedia = matchMedia('(min-width:700px) and (min-height:481px) and (orientation:landscape)');
+raceMedia.addEventListener('change', () => { if (game) render(); });
+const CROWN = '<svg class="crown" viewBox="0 0 60 40" aria-hidden="true"><path d="M5 36L2 9 17 20 30 3 43 20 58 9 55 36Z" fill="#ffc629" stroke="#2a1714" stroke-width="3" stroke-linejoin="round"/><circle cx="30" cy="27" r="4" fill="#d62f2b"/></svg>';
+
+/** Rosto conforme a colocação: primeiro comemora, último chora ao cair e depois fica emburrado. */
+function feel(p, spirits) {
+  const mood = p.out ? 'normal' : spirits.lead.includes(p.id) ? 'happy' : spirits.last !== p.id ? 'normal' : crying === p.id ? 'cry' : 'grumpy';
+  return `<i class="feel ${mood}" data-face="${p.id}" style="--d:-${(game.players.indexOf(p) * 1.3) % 4}s">${monster(p.monster, mood)}${mood === 'happy' ? CROWN : ''}</i>`;
+}
+
+function startCry(id) {
+  crying = id;
+  clearTimeout(cryTimer);
+  cryTimer = setTimeout(() => {
+    crying = null;
+    if (!game || game.ended) return;
+    const p = game.players.find((q) => q.id === id);
+    const spirits = G.spirits(game);
+    document.querySelectorAll(`#app [data-face="${id}"]`).forEach((e) => { e.outerHTML = feel(p, spirits); });
+  }, 6000);
+}
+
+/** Desliza cada jogador da posição antiga para a nova depois que a tela é redesenhada. */
+function slide(draw) {
+  const spots = () => new Map([...document.querySelectorAll('[data-slide]')].map((e) => [e.dataset.slide, e]));
+  const old = new Map([...spots()].map(([k, e]) => [k, e.getBoundingClientRect()]));
+  draw();
+  if (!lively() || !old.size) return;
+  const lanes = spots();
+  lanes.forEach((e, k) => {
+    const a = old.get(k); const b = e.getBoundingClientRect();
+    if (!a) return;
+    let x = a.left - b.left; let y = a.top - b.top;
+    if (k.startsWith('run-')) { // o corredor já vai junto com a raia
+      const lane = `lane-${k.slice(4)}`;
+      if (!old.has(lane)) return;
+      x -= old.get(lane).left - lanes.get(lane).getBoundingClientRect().left; y = 0;
+    }
+    if (x || y) e.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: 800, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+  });
+}
+
+const BANG = `<svg class="bang" viewBox="-100 -100 200 200" aria-hidden="true">${[['#d62f2b', 98, 62], ['#ff8a1f', 80, 50], ['#ffe14d', 58, 36]].map(([fill, out, inn]) => `<polygon fill="${fill}" points="${Array.from({ length: 24 }, (_, i) => { const a = (i * Math.PI) / 12; const q = i % 2 ? inn : out; return `${(q * Math.sin(a)).toFixed(1)},${(-q * Math.cos(a)).toFixed(1)}`; }).join(' ')}"/>`).join('')}</svg>`;
+let showTimer;
+const endShow = () => { clearTimeout(showTimer); document.querySelector('.show')?.remove(); };
+
+/** Momento de tela cheia: até 2 segundos, não segura o toque. */
+function show(kind, p, h, points) {
+  const name = esc(p.name);
+  const mao = G.isMao(game.rules, h, points);
+  const [title, text, mood] = {
+    bomba: ['BUM!', `${name} zerou ${houseName(h)}`, 'cry'],
+    general: [`${NAMES[h]}!`, `${name} fez +${points}${mao ? ' de mão' : ''}`, 'happy'],
+    quina: ['Quina!', `${name} fez +${points}${mao ? ' de mão' : ''}`, 'happy'],
+    lideranca: ['Na frente!', `${name} assumiu a liderança`, 'happy'],
+    mao: ['De mão!', `${name} fez +${points} com ${NAMES[h]}`, 'happy'],
+  }[kind];
+  const party = kind === 'general' || kind === 'quina';
+  if (party) confetti(); else $('#cheer').innerHTML = '';
+  $('#cheer').insertAdjacentHTML('afterbegin', `<div class="show ${kind}" ${tint(p.monster)}>${party ? '<div class="rays"></div>' : ''}<div class="hero-face">${kind === 'bomba' ? `${BOMB}${BANG}` : ''}<div class="star">${monster(p.monster, mood)}${kind === 'lideranca' ? CROWN : ''}</div></div><h2>${title}</h2><p>${text}</p></div>`);
+  clearTimeout(showTimer);
+  showTimer = setTimeout(endShow, 2000);
+  (kind === 'bomba' ? SOUND.boom : party ? SOUND.party : SOUND.big)();
+}
+document.addEventListener('pointerdown', endShow);
 
 /* ---------- telas ---------- */
 const HERO = (() => {
@@ -183,9 +271,15 @@ function playView() {
   const scored = rank[0].points > 0;
   const standing = [...rank.map((x) => ({ ...x, place: scored && x.place })), ...game.players.filter((q) => q.out).map((player) => ({ player }))];
   const after = game.players[G.nextTurn(game)];
-  return `<div class="wrap play"><div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${standing.map(({ player: q, place }) =>
-    `<button class="mini ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" data-act="peek" data-id="${q.id}" aria-label="Ver ${esc(q.name)}: ${place ? `${place}º lugar, ` : ''}${G.total(q)} pontos">${face(q.monster)}<span>${place ? `<em>${place}º</em> ` : ''}${esc(q.name)}</span><b>${G.total(q)}</b></button>`).join('')}</div>
-  <div class="turn">${face(p.monster)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1>${after && after !== p ? `<p class="after">Depois: ${esc(after.name)}</p>` : ''}</div><strong>${G.total(p)}<small>pontos</small></strong></div>
+  const spirits = G.spirits(game);
+  const label = (q, place) => `data-act="peek" data-id="${q.id}" aria-label="Ver ${esc(q.name)}: ${place ? `${place}º lugar, ` : ''}${G.total(q)} pontos"`;
+  const title = (q, place) => `<span>${place ? `<em>${place}º</em> ` : ''}${esc(q.name)}</span><b>${G.total(q)}</b>`;
+  const finish = Math.max(200, rank[0].points * 1.08); // a pista cresce com o líder
+  const standings = raceMedia.matches
+    ? `<div class="race" style="--n:${n}">${standing.map(({ player: q, place }) => `<button class="lane ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" ${tint(q.monster)} data-slide="lane-${q.id}" ${label(q, place)}>${title(q, place)}<div class="track"><div class="runner" data-slide="run-${q.id}" style="--at:${(G.total(q) / finish).toFixed(3)}">${feel(q, spirits)}</div></div></button>`).join('')}</div>`
+    : `<div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${standing.map(({ player: q, place }) => `<button class="mini ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" data-slide="lane-${q.id}" ${label(q, place)}>${feel(q, spirits)}${title(q, place)}</button>`).join('')}</div>`;
+  return `<div class="wrap play">${standings}
+  <div class="turn">${feel(p, spirits)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1>${after && after !== p ? `<p class="after">Depois: ${esc(after.name)}</p>` : ''}</div><strong>${G.total(p)}<small>pontos</small></strong></div>
   <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div>
   <button class="btn values" data-act="values">Quanto vale?</button></div>
   <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="board">Placar ao vivo</button><button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button></div></div>`;
@@ -239,7 +333,8 @@ function render() {
   const color = !game || (game.ended && board && !WATCH) ? '#ffc629' : ground((game.ended ? G.winners(game)[0] : G.current(game)).monster);
   document.documentElement.style.setProperty('--bg', color);
   $('meta[name=theme-color]').content = color;
-  $('#app').innerHTML = view();
+  document.body.classList.toggle('still', !motion);
+  slide(() => { $('#app').innerHTML = view(); });
   renderSheet();
   keepAwake();
 }
@@ -295,7 +390,7 @@ const SHEETS = {
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
+  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="motion">${motion ? 'Desligar as animações' : 'Ligar as animações'}</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -471,12 +566,18 @@ function score(points) {
   const { h, from, id } = sheet;
   if (from) { open('confirmFix', { h, from, id, v: points }); return; }
   const p = G.current(game);
-  if (update(G.mark(game, h, points))) return;
+  const before = game;
+  const after = G.mark(game, h, points);
+  const { last } = G.spirits(after);
+  if (last && last !== G.spirits(before).last) startCry(last);
+  if (update(after)) return;
   if (!live) scrollTo(0, 0);
+  say(`${p.name}: ${points} pontos. Agora é a vez de ${G.current(game).name}.`);
+  const kind = lively() && G.highlight(before, after, h, points);
+  if (kind) { show(kind, p, h, points); return; }
   const big = points >= 20;
   pop(`${face(p.monster, points ? 'happy' : 'sad')}${points ? `+${points}` : BOMB}`);
   (points === 0 ? SOUND.sad : big ? SOUND.big : SOUND.mark)();
-  say(`${p.name}: ${points} pontos. Agora é a vez de ${G.current(game).name}.`);
 }
 
 /** Grava as vitórias só ao sair da tela final, para que desfazer nunca conte em dobro. */
@@ -585,7 +686,7 @@ const ACTIONS = {
     try { update(G.correct(game, id, from, h, v)); SOUND.mark(); pop('Corrigido!', 'msg'); say('Corrigido'); } catch (e) { close(); pop(esc(e.message), 'msg'); say(e.message); }
   },
   mao: () => open('mao'), 'mao-yes': () => update(G.winByMao(game)),
-  undo: () => { game = G.undo(game); sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
+  undo: () => { game = G.undo(game); crying = null; sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
   board: () => { if (game.ended) board = true; else live = true; save(); render(); scrollTo(0, 0); },
   'close-board': () => { if (game.ended) board = false; else live = false; save(); render(); scrollTo(0, 0); },
   peek: ({ id }) => { open('peek', { id, keep: true }); $('.faces [aria-pressed=true]').focus(); },
@@ -594,6 +695,7 @@ const ACTIONS = {
   menu: () => open('menu'),
   refresh: () => location.reload(),
   mute: () => { muted = !muted; save(); close(); SOUND.mark(); pop(muted ? 'Som desligado' : 'Som ligado', 'msg'); },
+  motion: () => { motion = !motion; sheet = null; save(); render(); pop(motion ? 'Animações ligadas' : 'Animações desligadas', 'msg'); },
   quit: () => open('quit'), 'quit-yes': () => { closeGame(); save(); render(); scrollTo(0, 0); },
 };
 

@@ -136,3 +136,27 @@ test('partida da segunda versão continua com os valores com que começou', () =
   assert.equal(G.mark(g, 'full', 40).players[1].scores.full, 40);
   assert.deepEqual(G.undo(g).rules.seguida, [20, 30]);
 });
+
+test('primeiro comemora e último sofre só depois da primeira rodada', () => {
+  let g = G.newGame(people(3));
+  assert.deepEqual(G.spirits(g), { lead: [], last: null });
+  g = G.mark(g, 'n6', 30);
+  assert.deepEqual(G.spirits(g), { lead: ['p0'], last: null });
+  g = G.mark(G.mark(g, 'n6', 30), 'n1', 1);
+  assert.deepEqual(G.spirits(g), { lead: ['p0', 'p1'], last: 'p2' });
+  g.players[1].scores = { n1: 1 };
+  assert.equal(G.spirits(g).last, null); // empate em último: ninguém chora
+});
+
+test('momento de tela cheia segue a prioridade combinada', () => {
+  const play = (g, h, v) => [G.highlight(g, G.mark(g, h, v), h, v), G.mark(g, h, v)];
+  let g = G.newGame(people(2)); let k;
+  [k, g] = play(g, 'full', 30); assert.equal(k, 'mao'); // ainda não há liderança na primeira rodada
+  [k, g] = play(g, 'seguida', 40); assert.equal(k, 'lideranca');
+  [k, g] = play(g, 'general', 0); assert.equal(k, 'bomba');
+  [k, g] = play(g, 'full', 30); assert.equal(k, 'mao'); // já liderava
+  [k, g] = play(g, 'quina', 80); assert.equal(k, 'quina'); // vale mais que a liderança
+  [k, g] = play(g, 'n1', 2); assert.equal(k, null);
+  [k] = play(g, 'n2', 2); assert.equal(k, null);
+  [k] = play(G.newGame(people(2)), 'general', 100); assert.equal(k, 'general');
+});
