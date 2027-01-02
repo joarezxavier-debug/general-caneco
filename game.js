@@ -171,19 +171,27 @@ export function ranking(game) {
 
 export const winners = (game) => (game.ended ? ranking(game).filter((x) => x.place === 1).map((x) => x.player) : []);
 
-/** Quem comemora e quem sofre: { lead: [ids], last: id ou null }. */
+/** Reações: { lead: [ids] comemoram, last: id que chora ou null, angry: [ids] vermelhos de raiva }. */
 export function spirits(game) {
   const list = ranking(game);
   const top = list[0].points;
   const bottom = list.at(-1).points;
-  if (top === bottom) return { lead: [], last: null };
+  if (top === bottom) return { lead: [], last: null, angry: [] };
   const roundDone = list.every((x) => Object.keys(x.player.scores).length);
   const tail = list.filter((x) => x.points === bottom);
+  const last = roundDone && tail.length === 1 ? tail[0].player.id : null;
+  // Penúltimo fica com raiva, a não ser que tenha medalha. Empatados reagem juntos.
+  const before = last ? list.at(-2).points : bottom;
   return {
     lead: list.filter((x) => x.points === top).map((x) => x.player.id),
-    last: roundDone && tail.length === 1 ? tail[0].player.id : null,
+    last,
+    angry: roundDone ? list.filter((x) => x.points === before && x.place > 3).map((x) => x.player.id) : [],
   };
 }
+
+/** Rodada do jogador: jogadas feitas, contando a que está em andamento. */
+export const roundOf = (game, player) =>
+  Object.keys(player.scores).length + (!game.ended && !player.out && current(game).id === player.id ? 1 : 0);
 
 /** O momento mais importante de uma marcação, ou null: bomba, general, quina, lideranca, mao. */
 export function highlight(before, after, house, points) {

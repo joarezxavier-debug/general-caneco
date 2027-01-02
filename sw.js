@@ -1,6 +1,6 @@
 // Cada versão é baixada inteira e trocada de uma vez, para nunca misturar arquivos novos e velhos.
 // VERSION é escrito por `npm run release`: sem mudar este arquivo, os celulares não percebem a novidade.
-const VERSION = '12-5d8f130f30';
+const VERSION = '14-53b3359f27';
 const CACHE = `general-r${VERSION}`;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'game.js', 'watch.js', 'vendor/qrcode.js', 'monsters.js', 'version.js', 'manifest.webmanifest',
   'fonts/fredoka.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];

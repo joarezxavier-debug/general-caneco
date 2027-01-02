@@ -286,21 +286,26 @@ td .bomb,.val .bomb{width:min(30px,80%);height:auto;aspect-ratio:1;opacity:.85}
 .crown{position:absolute;left:50%;top:-20%;width:56%;transform:translateX(-50%) rotate(-8deg);overflow:visible}
 .feel.happy{animation:jump .9s var(--d) infinite}
 .feel.normal{animation:sway 3.4s var(--d) ease-in-out infinite}.feel.normal .eyes{animation:blink 4s var(--d) infinite}
-.feel.cry{animation:sob .28s infinite}.tear{animation:drip .7s linear infinite}
-.turn .feel.normal{animation:sway 3.4s var(--d) ease-in-out infinite}.turn .feel.happy{animation:jump .9s infinite}.turn .feel.cry{animation:sob .28s infinite}.turn .feel.grumpy{animation:none}
+.feel.cry{animation:sob .28s infinite}.feel.rage{animation:rage .16s infinite}.tear{animation:drip .7s linear infinite}
+.gush{fill:none;stroke:#4db4ff;stroke-width:11;stroke-linecap:round;stroke-dasharray:16 5;animation:gush .35s linear infinite}.puddle{transform-origin:50px 97px;animation:puddle 1.2s ease-in-out infinite}.steam{transform-origin:50px 30px;animation:steam .7s ease-out infinite}
+.turn .feel.normal{animation:sway 3.4s var(--d) ease-in-out infinite}.turn .feel.happy{animation:jump .9s infinite}.turn .feel.cry{animation:sob .28s infinite}.turn .feel.rage{animation:rage .16s infinite}
 @keyframes jump{0%,100%{transform:scale(1.05,.95)}45%{transform:translateY(-16%) scale(.97,1.04)}}
 @keyframes sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
 @keyframes blink{0%,94%,100%{transform:none}97%{transform:scaleY(.1)}}
 @keyframes sob{0%,100%{transform:translateX(-2%)}50%{transform:translate(2%,2%)}}
+@keyframes rage{0%,100%{transform:translate(-3%,1%) rotate(-4deg) scale(1.06)}50%{transform:translate(3%,-1%) rotate(4deg) scale(1.1)}}
+@keyframes gush{to{stroke-dashoffset:-21}}
+@keyframes puddle{50%{transform:scaleX(1.16)}}
+@keyframes steam{from{transform:none;opacity:1}to{transform:translateY(-16px) scale(1.25);opacity:0}}
 @keyframes drip{0%{transform:none;opacity:1}100%{transform:translateY(26px);opacity:0}}
 .still *{animation:none!important}.still .pop{animation:pop .95s forwards!important}
 
 /* corrida */
 .race{grid-area:2/1;--gap:clamp(3px,.6vh,6px);--lh:min(64px,calc(var(--h)*.3/var(--n) - var(--gap)));flex:none;display:grid;grid-auto-rows:var(--lh);gap:var(--gap);align-content:start;min-height:0}
-.lane{position:relative;display:grid;grid-template-columns:clamp(92px,28%,150px) minmax(0,1fr) auto;align-items:center;column-gap:6px;border-radius:14px;background:var(--t);border:3px solid #2a171426;padding:0 10px;text-align:left;font-size:clamp(16px,2.3vh,22px);line-height:1.1;z-index:1}
+.lane{position:relative;display:grid;grid-template-columns:var(--who) minmax(0,1fr) auto;align-items:center;column-gap:6px;border-radius:14px;background:var(--t);border:3px solid #2a171426;padding:0 10px;text-align:left;font-size:clamp(16px,2.3vh,22px);line-height:1.1;z-index:1}
 .lane.now{border-color:var(--ink);z-index:2}.lane.out{opacity:.45}
-.lane em{display:block;font-style:normal;font-weight:700}
-.lane>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+
+
 .lane b{grid-area:1/3;min-width:1.9em;text-align:right;font-size:clamp(26px,calc(var(--lh)*.52),46px)}
 .track{--c:calc(var(--lh)*.76);grid-area:1/2;align-self:end;height:var(--c);margin-bottom:2px;border-bottom:3px dashed #2a171440;position:relative}
 .runner{position:absolute;bottom:0;left:calc((100% - var(--c))*var(--at));width:var(--c);height:var(--c)}
@@ -331,10 +336,10 @@ td .bomb,.val .bomb{width:min(30px,80%);height:auto;aspect-ratio:1;opacity:.85}
 .play .turn{padding-top:6px}.turn .crown{top:-14%}
 
 /* em pé: raia baixa, com colocação e nome na mesma linha */
-@media(orientation:portrait){.lane em{display:inline}.lane{border-width:2px;border-radius:10px;padding:0 8px;font-size:clamp(14px,2vh,22px);grid-template-columns:clamp(84px,27%,200px) minmax(0,1fr) auto}.lane b{font-size:clamp(18px,calc(var(--lh)*.7),40px)}.track{--c:calc(var(--lh)*.96);margin-bottom:0;border-bottom-width:2px}}
+@media(orientation:portrait){.lane{border-width:2px;border-radius:10px;padding:0 8px;font-size:clamp(14px,2vh,22px)}.lane b{font-size:clamp(18px,calc(var(--lh)*.7),40px)}.track{--c:calc(var(--lh)*.96);margin-bottom:0;border-bottom-width:2px}}
 @media(min-width:560px) and (orientation:landscape){.race{--lh:min(112px,calc((var(--h) - 268px)/var(--n) - var(--gap)))}}
 @media(min-width:560px) and (orientation:landscape) and (max-height:700px){.race{--lh:min(100px,calc((var(--h) - 196px)/var(--n) - var(--gap)))}}
-@media(orientation:landscape) and (max-height:620px){.lane em{display:inline}.lane{border-width:2px;border-radius:10px;padding:0 8px;font-size:clamp(14px,2.6vh,18px);grid-template-columns:clamp(84px,28%,150px) minmax(0,1fr) auto}.lane b{font-size:clamp(18px,calc(var(--lh)*.66),36px)}.track{--c:calc(var(--lh)*.96);margin-bottom:0;border-bottom-width:2px}}
+@media(orientation:landscape) and (max-height:620px){.lane{border-width:2px;border-radius:10px;padding:0 8px;font-size:clamp(14px,2.6vh,18px)}.lane b{font-size:clamp(18px,calc(var(--lh)*.66),36px)}.track{--c:calc(var(--lh)*.96);margin-bottom:0;border-bottom-width:2px}}
 /* celular deitado, como ao espelhar na TV: cada pixel de altura conta */
 @media(orientation:landscape) and (max-height:480px){
   :root{--bar:calc(54px + env(safe-area-inset-bottom))}
@@ -377,9 +382,34 @@ td .bomb,.val .bomb{width:min(30px,80%);height:auto;aspect-ratio:1;opacity:.85}
   .trio .house>i{width:min(9.5vh,4.6vw);height:min(9.5vh,4.6vw)}.trio .house.done>i{width:min(7vh,3.4vw);height:min(7vh,3.4vw)}
   .trio .house b{font-size:clamp(18px,5.4vh,30px)}.trio .house.done{gap:4px}
   .trio .house.wide.done{display:flex;flex-direction:row;gap:5px}.trio .house.wide.done:not(.full) .dice{display:none}
-  .trio .lane{grid-template-columns:clamp(54px,27%,110px) minmax(0,1fr) auto;padding:0 6px;font-size:clamp(12px,1.6vw,16px)}
+  .trio .lane{padding:0 6px;font-size:clamp(12px,1.6vw,16px)}
   .trio .turn strong small{display:none}
 }
 @media(max-height:620px) and (max-width:720px){.trio .house,.trio .house.wide{padding-inline:2px}}
 .side tbody tr{height:7.4%}
 @media(min-height:621px){.trio .house:not(.done) .dice i{width:min(4vh,2.1vw);height:min(4vh,2.1vw)}.trio .house .dice{gap:2px}}
+
+/* nome, medalha e rodada */
+.race{--who:clamp(120px,42%,250px)}.trio .race{--who:clamp(96px,43%,220px)}
+.lane>span{display:flex;align-items:center;gap:.3em;white-space:nowrap;font-weight:600;overflow:hidden;line-height:1.25}
+.lane em{font-style:normal;font-weight:700}
+.lane u,.mini u{text-decoration:none;overflow:hidden;text-overflow:ellipsis}
+.medal{flex:none;width:1.15em;height:1.5em;overflow:visible}.mini .medal{display:inline-block;vertical-align:-.3em}
+.podium p .medal{display:block;width:34px;height:44px;margin:0 auto 2px}
+.rd{flex:none;font-size:.74em;font-weight:600;line-height:1;color:var(--soft);background:#fff9;border-radius:.6em;padding:.25em .4em}
+.now .rd,.turn .rd{background:var(--ink);color:#fff}.turn h1 .rd{font-size:.52em;vertical-align:.2em;white-space:nowrap;display:inline-block}
+/* placar: quem joga forte, os outros mais apagados; totais sempre fortes */
+.playing td:not(.now):not(:empty)>*{opacity:.62}.playing td:not(.now):empty{opacity:.6}
+.playing th:not(.now) button[data-act=peek]{opacity:.75}
+.live .playing td.now button,.live .playing td.now .val{color:var(--ink);font-weight:700}
+/* placar em metade da tela */
+.play.trio.half{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)}
+.half .side{--s:min(4.5vh,calc(19vw/var(--n)),34px)}.half .side tbody th,.half .side tfoot th{font-size:clamp(12px,1.5vw,18px)!important}.half .side th:first-child{width:clamp(44px,5.6vw,76px)!important}
+.half .race{--who:clamp(78px,46%,170px)}.half .lane{padding:0 5px;column-gap:2px;font-size:clamp(12px,1.4vw,17px)}.half .lane b{min-width:0;font-size:clamp(16px,1.9vw,28px)}
+.half .turn{gap:6px}.half .turn h1{font-size:clamp(18px,2.2vw,30px)}.half .turn strong{font-size:clamp(20px,2.5vw,34px)}.half .turn i{width:clamp(34px,4.5vw,64px);height:clamp(34px,4.5vw,64px)}
+.half .board{gap:clamp(5px,.7vw,10px)}.half .house,.half .house.wide{padding:1px;gap:2px;flex-direction:column}
+.half .house.done,.half .house.wide.done{display:flex;flex-direction:column;gap:0}.half .house.wide{font-size:clamp(13px,1.6vw,20px)}.half .house.wide.done .dice{display:none}
+.half .house>i{width:min(8.5vh,3.9vw);height:min(8.5vh,3.9vw)}.half .house.done>i{width:min(5.6vh,2.6vw);height:min(5.6vh,2.6vw)}
+.half .house .dice i,.half .house:not(.done) .dice i{width:1.6vw;height:1.6vw}.half .house b{font-size:clamp(17px,2.2vw,30px)}
+@media(orientation:landscape) and (max-height:480px){.sheet:has([data-act=quit]){grid-template-columns:1fr 1fr}.sheet:has([data-act=quit]) :is(header,.tabs,.version){grid-column:1/-1}}
+@media(orientation:landscape) and (max-height:480px){.sheet:has([data-act=quit]) :is(header,.tabs){order:-1}}

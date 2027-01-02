@@ -139,11 +139,11 @@ test('partida da segunda versão continua com os valores com que começou', () =
 
 test('primeiro comemora e último sofre só depois da primeira rodada', () => {
   let g = G.newGame(people(3));
-  assert.deepEqual(G.spirits(g), { lead: [], last: null });
+  assert.deepEqual(G.spirits(g), { lead: [], last: null, angry: [] });
   g = G.mark(g, 'n6', 30);
-  assert.deepEqual(G.spirits(g), { lead: ['p0'], last: null });
+  assert.deepEqual(G.spirits(g), { lead: ['p0'], last: null, angry: [] });
   g = G.mark(G.mark(g, 'n6', 30), 'n1', 1);
-  assert.deepEqual(G.spirits(g), { lead: ['p0', 'p1'], last: 'p2' });
+  assert.deepEqual(G.spirits(g), { lead: ['p0', 'p1'], last: 'p2', angry: [] });
   g.players[1].scores = { n1: 1 };
   assert.equal(G.spirits(g).last, null); // empate em último: ninguém chora
 });
@@ -159,4 +159,18 @@ test('momento de tela cheia segue a prioridade combinada', () => {
   [k, g] = play(g, 'n1', 2); assert.equal(k, null);
   [k] = play(g, 'n2', 2); assert.equal(k, null);
   [k] = play(G.newGame(people(2)), 'general', 100); assert.equal(k, 'general');
+});
+
+test('penúltimo fica com raiva só se não tiver medalha', () => {
+  const g = G.newGame(people(5));
+  [50, 40, 30, 20, 10].forEach((v, i) => { g.players[i].scores = { n6: v }; });
+  assert.deepEqual(G.spirits(g), { lead: ['p0'], last: 'p4', angry: ['p3'] });
+  g.players[3].scores = { n6: 10 }; // empate em último: os dois com raiva, ninguém chora
+  assert.deepEqual(G.spirits(g), { lead: ['p0'], last: null, angry: ['p3', 'p4'] });
+});
+
+test('rodada conta a jogada em andamento de quem está na vez', () => {
+  const g = G.mark(G.newGame(people(2)), 'n1', 1);
+  assert.deepEqual(g.players.map((p) => G.roundOf(g, p)), [1, 1]);
+  assert.equal(G.roundOf(G.newGame(people(2)), people(2)[1] && G.newGame(people(2)).players[1]), 0);
 });

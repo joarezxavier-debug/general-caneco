@@ -1,7 +1,7 @@
 import * as G from './game.js';
 import * as W from './watch.js';
 import { VERSION } from './version.js';
-import { MONSTERS, THEMES, THEME_SIZE, themeOf as drawnTheme, monster as drawn } from './monsters.js';
+import { MONSTERS, THEMES, THEME_SIZE, themeOf as drawnTheme, monster as drawn, FLOOD, STEAM } from './monsters.js';
 
 /* ---------- dados no aparelho ---------- */
 const read = (key, fallback) => {
@@ -32,10 +32,9 @@ let link = 'wait'; // conexão: wait | ok | offline | limit
 let waiting = true; // espectador ainda sem nenhum placar
 let sheet = null;
 let motion = read('motion', true); // animações
-let side = read('side', true); // placar ao lado das casas, com o aparelho deitado
+let side = read('side', 'third'); // placar ao lado das casas, com o aparelho deitado: 'third', 'half' ou false
+if (side === true) side = 'third';
 let race = read('race', true); // corrida no lugar da faixa de nomes
-let crying = null; // quem acabou de cair para último
-let cryTimer;
 let installEvent = null;
 let newVersion = false; // versão nova já baixada, falta recarregar a página
 
@@ -70,13 +69,13 @@ function monster(m, mood) {
   if (!f) return drawn(MONSTERS[m] ? m : 0, mood);
   const id = `f${clip++}`;
   const extra = mood === 'happy' ? '<path d="M14 2l4 10 10 4-10 4-4 10-4-10-10-4 10-4zM87 62l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#ffc629" stroke="#2a1714" stroke-width="2"/>'
-    : mood === 'cry' ? '<path class="tear" d="M30 48q-10 14 0 19 10-5 0-19z" fill="#4db4ff" stroke="#1b6fb5" stroke-width="2"/><path class="tear" d="M70 48q-10 14 0 19 10-5 0-19z" fill="#4db4ff" stroke="#1b6fb5" stroke-width="2"/>'
-    : mood === 'grumpy' ? '<path d="M22 24a10 10 0 0115-9 14 14 0 0126-2 11 11 0 0115 11q0 7-8 7H30q-8 0-8-7z" fill="#5c6070" stroke="#2a1714" stroke-width="2"/>'
+    : mood === 'cry' ? FLOOD
+    : mood === 'rage' ? `<circle cx="50" cy="50" r="46" fill="#e3120b" opacity=".5"/><path d="M22 34l20 9M78 34l-20 9" stroke="#2a1714" stroke-width="6" stroke-linecap="round"/>${STEAM}`
     : mood === 'sad' ? '<path d="M72 50q-12 18 0 23 12-5 0-23z" fill="#4db4ff" stroke="#2a1714" stroke-width="2"/>' : '';
   return `<svg class="monster" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="${id}"><circle cx="50" cy="50" r="46"/></clipPath></defs><image href="${esc(f.src)}" x="4" y="4" width="92" height="92" clip-path="url(#${id})"${mood === 'sad' ? ' style="filter:grayscale(1)"' : ''}/><circle cx="50" cy="50" r="46" fill="none" stroke="#2a1714" stroke-width="4"/>${extra}</svg>`;
 }
-const NAMES = { seguida: 'Seguida', full: 'Full', quadra: 'Quadra', quina: 'Quina', general: 'General', duplo: 'General duplo' };
-const SHORT = { seguida: 'Seg.', full: 'Full', quadra: 'Quad.', quina: 'Quina', general: 'Gen.', duplo: 'Duplo' };
+const NAMES = { seguida: 'Seguida', full: 'Fula', quadra: 'Quadra', quina: 'Quina', general: 'General', duplo: 'General duplo' };
+const SHORT = { seguida: 'Seg.', full: 'Fula', quadra: 'Quad.', quina: 'Quina', general: 'Gen.', duplo: 'Duplo' };
 const houseName = (h) => NAMES[h] || `Casa do ${h[1]}`;
 const EXAMPLE = { seguida: [1, 2, 3, 4, 5], full: [3, 3, 3, 5, 5], quadra: [4, 4, 4, 4, 2], quina: [2, 2, 2, 2, 2], general: [5, 5, 5, 5, 5], duplo: [5, 5, 5, 5, 5] };
 const HELP = {
@@ -153,24 +152,17 @@ function confetti() {
 
 /* ---------- animações ---------- */
 const lively = () => motion && !matchMedia('(prefers-reduced-motion:reduce)').matches;
+const medal = (place) => {
+  const [c, d] = [['#ffc629', '#b97c00'], ['#dfe4ec', '#7f8a9c'], ['#e59a5b', '#94501c']][place - 1];
+  return `<svg class="medal" viewBox="0 0 40 52" aria-hidden="true"><path d="M8 0h10l6 20H14zM32 0H22l-6 20h10z" fill="#d62f2b"/><circle cx="20" cy="33" r="17" fill="${c}" stroke="${d}" stroke-width="3"/><text x="20" y="41" text-anchor="middle" font-size="23" font-weight="700" fill="#2a1714">${place}</text></svg>`;
+};
+const placeMark = (place) => (place > 3 ? `<em>${place}º</em>` : place ? medal(place) : '');
 const CROWN = '<svg class="crown" viewBox="0 0 60 40" aria-hidden="true"><path d="M5 36L2 9 17 20 30 3 43 20 58 9 55 36Z" fill="#ffc629" stroke="#2a1714" stroke-width="3" stroke-linejoin="round"/><circle cx="30" cy="27" r="4" fill="#d62f2b"/></svg>';
 
-/** Rosto conforme a colocação: primeiro comemora, último chora ao cair e depois fica emburrado. */
+/** Rosto conforme a colocação: primeiro comemora, último chora, penúltimo fica com raiva. */
 function feel(p, spirits) {
-  const mood = p.out ? 'normal' : spirits.lead.includes(p.id) ? 'happy' : spirits.last !== p.id ? 'normal' : crying === p.id ? 'cry' : 'grumpy';
+  const mood = p.out ? 'normal' : spirits.lead.includes(p.id) ? 'happy' : spirits.last === p.id ? 'cry' : spirits.angry.includes(p.id) ? 'rage' : 'normal';
   return `<i class="feel ${mood}" data-face="${p.id}" style="--d:-${(game.players.indexOf(p) * 1.3) % 4}s">${monster(p.monster, mood)}${mood === 'happy' ? CROWN : ''}</i>`;
-}
-
-function startCry(id) {
-  crying = id;
-  clearTimeout(cryTimer);
-  cryTimer = setTimeout(() => {
-    crying = null;
-    if (!game || game.ended) return;
-    const p = game.players.find((q) => q.id === id);
-    const spirits = G.spirits(game);
-    document.querySelectorAll(`#app [data-face="${id}"]`).forEach((e) => { e.outerHTML = feel(p, spirits); });
-  }, 6000);
 }
 
 /** Desliza cada jogador da posição antiga para a nova depois que a tela é redesenhada. */
@@ -277,15 +269,16 @@ function playView() {
   const standing = [...rank.map((x) => ({ ...x, place: scored && x.place })), ...game.players.filter((q) => q.out).map((player) => ({ player }))];
   const after = game.players[G.nextTurn(game)];
   const spirits = G.spirits(game);
-  const label = (q, place) => `data-act="peek" data-id="${q.id}" aria-label="Ver ${esc(q.name)}: ${place ? `${place}º lugar, ` : ''}${G.total(q)} pontos"`;
-  const title = (q, place) => `<span>${place ? `<em>${place}º</em> ` : ''}${esc(q.name)}</span><b>${G.total(q)}</b>`;
+  const label = (q, place) => `data-act="peek" data-id="${q.id}" aria-label="Ver ${esc(q.name)}: ${place ? `${place}º lugar, ` : ''}${G.total(q)} pontos, rodada ${G.roundOf(game, q)}"`;
+  const turns = (q) => `<small class="rd">${G.roundOf(game, q)}/${G.houses(game.rules).length}</small>`;
+  const title = (q, place) => `<span>${placeMark(place)}<u>${esc(q.name)}</u>${race ? turns(q) : ''}</span><b>${G.total(q)}</b>`;
   const finish = Math.max(200, rank[0].points * 1.08); // a pista cresce com o líder
   const standings = race
     ? `<div class="race" style="--n:${n}">${standing.map(({ player: q, place }) => `<button class="lane ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" ${tint(q.monster)} data-slide="lane-${q.id}" ${label(q, place)}>${title(q, place)}<div class="track"><div class="runner" data-slide="run-${q.id}" style="--at:${(G.total(q) / finish).toFixed(3)}">${feel(q, spirits)}</div></div></button>`).join('')}</div>`
     : `<div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${standing.map(({ player: q, place }) => `<button class="mini ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" data-slide="lane-${q.id}" ${label(q, place)}>${feel(q, spirits)}${title(q, place)}</button>`).join('')}</div>`;
   const trio = side && sideRoom.matches;
-  return `<div class="wrap play ${trio ? 'trio' : ''}">${standings}
-  <div class="turn">${feel(p, spirits)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1>${after && after !== p ? `<p class="after">Depois: ${esc(after.name)}</p>` : ''}</div><strong>${G.total(p)}<small>pontos</small></strong></div>
+  return `<div class="wrap play ${trio ? 'trio' : ''} ${trio && side === 'half' && halfRoom.matches ? 'half' : ''}">${standings}
+  <div class="turn">${feel(p, spirits)}<div><p>É a vez de</p><h1>${esc(p.name)} ${turns(p)}</h1>${after && after !== p ? `<p class="after">Depois: ${esc(after.name)}</p>` : ''}</div><strong>${G.total(p)}<small>pontos</small></strong></div>
   <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div>
   ${trio ? `<div class="side score live" style="--n:${n}">${scoreTable(true, false)}</div>` : ''}
   <button class="btn values" data-act="values">Quanto vale?</button></div>
@@ -294,7 +287,8 @@ function playView() {
 
 const wideTable = matchMedia('(orientation:landscape) and (max-height:620px)');
 const sideRoom = matchMedia('(min-width:560px) and (orientation:landscape)');
-[wideTable, sideRoom].forEach((m) => m.addEventListener('change', () => { if (game) render(); }));
+const halfRoom = matchMedia('(min-width:800px) and (orientation:landscape)'); // em tela estreita os botões ficariam pequenos
+[wideTable, sideRoom, halfRoom].forEach((m) => m.addEventListener('change', () => { if (game) render(); }));
 
 /** Tabela com todos. Durante a partida ela também marca: a coluna da vez tem as casas livres tocáveis. */
 function scoreTable(readOnly, flip) {
@@ -315,11 +309,11 @@ function scoreTable(readOnly, flip) {
   const who = (p) => `<button data-act="peek" data-id="${p.id}" aria-label="Ver ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span></button>`;
   const sum = (p) => `<td ${col(p, `sum-cell ${!p.out && best > 0 && G.total(p) === best ? 'best' : ''}`)}>${G.total(p)}</td>`;
   const list = G.houses(game.rules);
-  const upright = `<table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}>${who(p)}</th>`).join('')}</tr></thead>
+  const upright = `<table class="${now ? 'playing' : ''}" style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}>${who(p)}</th>`).join('')}</tr></thead>
   <tbody>${list.map((h) => `<tr><th>${label(h)}</th>${ps.map((p) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}</tr>`).join('')}</tbody>
   <tfoot><tr><th>Total</th>${ps.map(sum).join('')}</tr></tfoot></table>`;
   // Deitado falta altura e sobra largura: jogadores viram linhas e casas viram colunas.
-  const flipped = `<table class="flip" style="--n:${ps.length}"><thead><tr><th><span class="sr">Jogador</span></th>${list.map((h) => `<th>${label(h)}</th>`).join('')}<th>Total</th></tr></thead>
+  const flipped = `<table class="flip ${now ? 'playing' : ''}" style="--n:${ps.length}"><thead><tr><th><span class="sr">Jogador</span></th>${list.map((h) => `<th>${label(h)}</th>`).join('')}<th>Total</th></tr></thead>
   <tbody>${ps.map((p) => `<tr><th ${col(p)}>${who(p)}</th>${list.map((h) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}${sum(p)}</tr>`).join('')}</tbody></table>`;
   return flip ? flipped : upright;
 }
@@ -344,7 +338,7 @@ function endView() {
   const order = pod.length === 3 ? [pod[1], pod[0], pod[2]] : pod;
   return `<div class="wrap end"><h1>${esc(names)} ${champs.length > 1 ? 'venceram!' : 'venceu!'}</h1>
   <p>${game.maoWinner ? 'Com um General de mão!' : champs.length > 1 ? 'Empate: vitória dividida.' : `Com ${rank[0].points} pontos.`}</p>
-  <div class="podium">${order.map((x) => `<div class="p${x.place}">${face(x.player.monster, x.place === 1 ? 'happy' : 'normal')}<span>${esc(x.player.name)}</span><p>${x.place}º<small>${x.points} pontos</small></p></div>`).join('')}</div>
+  <div class="podium">${order.map((x) => `<div class="p${x.place}">${face(x.player.monster, x.place === 1 ? 'happy' : 'normal')}<span>${esc(x.player.name)}</span><p>${medal(x.place)}<small>${x.points} pontos</small></p></div>`).join('')}</div>
   <ol class="rank">${rank.slice(3).map((x) => `<li><b>${x.place}º</b>${face(x.player.monster)}<span>${esc(x.player.name)}</span><b>${x.points}</b></li>`).join('')}</ol>
   <div class="row"><button class="btn" data-act="undo">${ICON.undo}Desfazer</button><button class="btn" data-act="board">Ver placar</button><button class="btn" data-act="finish">Mudar jogadores</button></div></div>
   <div class="bar"><div><button class="btn go" data-act="rematch">Jogar de novo</button></div></div>`;
@@ -413,7 +407,7 @@ const SHEETS = {
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="race">${race ? 'Trocar a corrida pela faixa de nomes' : 'Mostrar a corrida'}</button>${sideRoom.matches ? `<button class="btn" data-act="side">${side ? 'Esconder o placar ao lado' : 'Mostrar o placar ao lado'}</button>` : ''}<button class="btn" data-act="motion">${motion ? 'Desligar as animações' : 'Ligar as animações'}</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
+  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="race">${race ? 'Trocar a corrida pela faixa de nomes' : 'Mostrar a corrida'}</button>${sideRoom.matches ? `<div class="tabs" role="group" aria-label="Placar ao lado">${[['', 'Sem placar'], ['third', 'Placar 1/3'], ...(halfRoom.matches ? [['half', 'Placar 1/2']] : [])].map(([v, t]) => `<button data-act="side" data-v="${v}" aria-pressed="${(side || '') === v}">${t}</button>`).join('')}</div>` : ''}<button class="btn" data-act="motion">${motion ? 'Desligar as animações' : 'Ligar as animações'}</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -591,8 +585,6 @@ function score(points) {
   const p = G.current(game);
   const before = game;
   const after = G.mark(game, h, points);
-  const { last } = G.spirits(after);
-  if (last && last !== G.spirits(before).last) startCry(last);
   if (update(after)) return;
   if (!live) scrollTo(0, 0);
   say(`${p.name}: ${points} pontos. Agora é a vez de ${G.current(game).name}.`);
@@ -709,7 +701,7 @@ const ACTIONS = {
     try { update(G.correct(game, id, from, h, v)); SOUND.mark(); pop('Corrigido!', 'msg'); say('Corrigido'); } catch (e) { close(); pop(esc(e.message), 'msg'); say(e.message); }
   },
   mao: () => open('mao'), 'mao-yes': () => update(G.winByMao(game)),
-  undo: () => { game = G.undo(game); crying = null; sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
+  undo: () => { game = G.undo(game); sheet = null; $('#cheer').innerHTML = ''; save(); render(); SOUND.undo(); pop('Desfeito!', 'msg'); say('Última marcação desfeita'); },
   board: () => { if (game.ended) board = true; else live = true; save(); render(); scrollTo(0, 0); },
   'close-board': () => { if (game.ended) board = false; else live = false; save(); render(); scrollTo(0, 0); },
   peek: ({ id }) => { open('peek', { id, keep: true }); $('.faces [aria-pressed=true]').focus(); },
@@ -718,7 +710,7 @@ const ACTIONS = {
   menu: () => open('menu'),
   refresh: () => location.reload(),
   mute: () => { muted = !muted; save(); close(); SOUND.mark(); pop(muted ? 'Som desligado' : 'Som ligado', 'msg'); },
-  side: () => { side = !side; live = false; sheet = null; save(); render(); },
+  side: ({ v }) => { side = v || false; live = false; sheet = null; save(); render(); },
   race: () => { race = !race; live = false; sheet = null; save(); render(); scrollTo(0, 0); },
   motion: () => { motion = !motion; sheet = null; save(); render(); pop(motion ? 'Animações ligadas' : 'Animações desligadas', 'msg'); },
   quit: () => open('quit'), 'quit-yes': () => { closeGame(); save(); render(); scrollTo(0, 0); },
