@@ -284,6 +284,9 @@ function playView() {
   <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="board">Placar ao vivo</button><button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button></div></div>`;
 }
 
+const wideTable = matchMedia('(orientation:landscape) and (max-height:620px)');
+wideTable.addEventListener('change', () => { if (game) render(); });
+
 /** Tabela com todos. Durante a partida ela também marca: a coluna da vez tem as casas livres tocáveis. */
 function boardView() {
   const ps = game.players;
@@ -300,10 +303,17 @@ function boardView() {
     const text = G.isNumber(h) ? `${die(h[1])}<span class="sr">${houseName(h)}</span>` : SHORT[h];
     return now && !WATCH && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : now && !WATCH ? `<div class="used">${text}</div>` : text;
   };
+  const who = (p) => `<button data-act="peek" data-id="${p.id}" aria-label="Ver ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span></button>`;
+  const sum = (p) => `<td ${col(p, `sum-cell ${!p.out && best > 0 && G.total(p) === best ? 'best' : ''}`)}>${G.total(p)}</td>`;
+  const list = G.houses(game.rules);
+  const upright = `<table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}>${who(p)}</th>`).join('')}</tr></thead>
+  <tbody>${list.map((h) => `<tr><th>${label(h)}</th>${ps.map((p) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}</tr>`).join('')}</tbody>
+  <tfoot><tr><th>Total</th>${ps.map(sum).join('')}</tr></tfoot></table>`;
+  // Deitado falta altura e sobra largura: jogadores viram linhas e casas viram colunas.
+  const flipped = `<table class="flip" style="--n:${ps.length}"><thead><tr><th><span class="sr">Jogador</span></th>${list.map((h) => `<th>${label(h)}</th>`).join('')}<th>Total</th></tr></thead>
+  <tbody>${ps.map((p) => `<tr><th ${col(p)}>${who(p)}</th>${list.map((h) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}${sum(p)}</tr>`).join('')}</tbody></table>`;
   return `<div class="wrap score ${now || WATCH ? 'live' : ''}">${now ? `<div class="turn">${face(now.monster)}<div><p>É a vez de</p><h1>${esc(now.name)}</h1></div><strong>${G.total(now)}<small>pontos</small></strong></div>` : WATCH ? `<div class="turn">${face(G.winners(game)[0].monster, 'happy')}<div><p>Fim da partida</p><h1>${esc(winnerNames())} ${G.winners(game).length > 1 ? 'venceram!' : 'venceu!'}</h1></div></div>` : '<h2 class="sr">Placar</h2>'}
-  <table style="--f:${ps.length > 6 ? 'min(21px,5.2vw)' : ps.length > 4 ? '27px' : '32px'}"><thead><tr><th><span class="sr">Casa</span></th>${ps.map((p) => `<th ${col(p)}><button data-act="peek" data-id="${p.id}" aria-label="Ver ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span></button></th>`).join('')}</tr></thead>
-  <tbody>${G.houses(game.rules).map((h) => `<tr><th>${label(h)}</th>${ps.map((p) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}</tr>`).join('')}</tbody>
-  <tfoot><tr><th>Total</th>${ps.map((p) => `<td ${col(p, !p.out && best > 0 && G.total(p) === best ? 'best' : '')}>${G.total(p)}</td>`).join('')}</tr></tfoot></table>
+  ${wideTable.matches ? flipped : upright}
   <p class="note">${WATCH ? 'Toque em um jogador para ver o que falta.' : now ? 'Toque no + para marcar ou em um número para corrigir.' : 'Errou? Toque no número para corrigir.'}</p></div>
   ${WATCH ? watchBar() : `<div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">${now ? (race ? 'Corrida' : 'Cartela') : 'Voltar'}</button>${now ? `<button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button>` : ''}</div></div>`}`;
 }
