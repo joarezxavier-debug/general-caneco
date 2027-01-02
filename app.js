@@ -16,7 +16,12 @@ const write = (key, value) => {
 let game = WATCH ? null : G.migrate(read('game', null));
 let roster = read('roster', []); // { id, name, monster, wins }
 let lineup = read('lineup', []); // ids, na ordem de jogar
-let rules = { ...G.DEFAULT_RULES, ...read('rules3', {}) };
+let rules = { ...G.DEFAULT_RULES, ...(read('rules4', null) || oldRules()) };
+/** Regras salvas antes de o General simples passar de 50 para 60: só troca quem estava no padrão antigo. */
+function oldRules() {
+  const r = read('rules3', {});
+  return String(r.general) === '50,100' ? { ...r, general: [60, 100] } : r;
+}
 let muted = read('muted', false);
 let theme = read('theme', 0); // último tema aberto
 let photos = read('photos', []); // { id: 'f…', src, t }: só neste aparelho
@@ -34,7 +39,7 @@ let installEvent = null;
 let newVersion = false; // versão nova já baixada, falta recarregar a página
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules3', rules); write('muted', muted); write('theme', theme); write('live', live); write('motion', motion); write('race', race); write('share', share);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules4', rules); write('muted', muted); write('theme', theme); write('live', live); write('motion', motion); write('race', race); write('share', share);
   if (!WATCH) online.update(W.pack(game, drawingFor));
 };
 /** Quem usa foto aparece no link com um desenho livre. */

@@ -4,7 +4,7 @@ Marcador de pontos do jogo de dados General, para 2 a 8 pessoas em um só celula
 
 ## Regras padrão
 
-Casas de 1 a 6 somam os dados daquele número. As especiais têm valor simples e de mão (no primeiro lance): Full 20/30, Quadra 30/40, Seguida 40/50, Quina (cinco iguais) 50/80 e General (cinco números 5) 50/100. Os valores podem ser mudados em "Regras".
+Casas de 1 a 6 somam os dados daquele número. As especiais têm valor simples e de mão (no primeiro lance): Full 20/30, Quadra 30/40, Seguida 40/50, Quina (cinco iguais) 50/80 e General (cinco números 5) 60/100. Os valores podem ser mudados em "Regras".
 
 ## Rodar
 

@@ -9,7 +9,7 @@ export const DEFAULT_RULES = {
   quadra: [30, 40],
   seguida: [40, 50],
   quina: [50, 80], // cinco iguais
-  general: [50, 100], // cinco números 5
+  general: [60, 100], // cinco números 5
   maoVence: false, // true: General de mão encerra a partida
   duplo: false,
 };
