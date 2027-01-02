@@ -32,6 +32,7 @@ let link = 'wait'; // conexão: wait | ok | offline | limit
 let waiting = true; // espectador ainda sem nenhum placar
 let sheet = null;
 let motion = read('motion', true); // animações
+let side = read('side', true); // placar ao lado das casas, com o aparelho deitado
 let race = read('race', true); // corrida no lugar da faixa de nomes
 let crying = null; // quem acabou de cair para último
 let cryTimer;
@@ -39,7 +40,7 @@ let installEvent = null;
 let newVersion = false; // versão nova já baixada, falta recarregar a página
 
 const save = () => {
-  write('game', game); write('roster', roster); write('lineup', lineup); write('rules4', rules); write('muted', muted); write('theme', theme); write('live', live); write('motion', motion); write('race', race); write('share', share);
+  write('game', game); write('roster', roster); write('lineup', lineup); write('rules4', rules); write('muted', muted); write('theme', theme); write('live', live); write('motion', motion); write('race', race); write('side', side); write('share', share);
   if (!WATCH) online.update(W.pack(game, drawingFor));
 };
 /** Quem usa foto aparece no link com um desenho livre. */
@@ -282,31 +283,34 @@ function playView() {
   const standings = race
     ? `<div class="race" style="--n:${n}">${standing.map(({ player: q, place }) => `<button class="lane ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" ${tint(q.monster)} data-slide="lane-${q.id}" ${label(q, place)}>${title(q, place)}<div class="track"><div class="runner" data-slide="run-${q.id}" style="--at:${(G.total(q) / finish).toFixed(3)}">${feel(q, spirits)}</div></div></button>`).join('')}</div>`
     : `<div class="strip" style="--n:${n > 4 ? Math.ceil(n / 2) : n}">${standing.map(({ player: q, place }) => `<button class="mini ${q === p ? 'now' : ''} ${q.out ? 'out' : ''}" data-slide="lane-${q.id}" ${label(q, place)}>${feel(q, spirits)}${title(q, place)}</button>`).join('')}</div>`;
-  return `<div class="wrap play">${standings}
+  const trio = side && sideRoom.matches;
+  return `<div class="wrap play ${trio ? 'trio' : ''}">${standings}
   <div class="turn">${feel(p, spirits)}<div><p>É a vez de</p><h1>${esc(p.name)}</h1>${after && after !== p ? `<p class="after">Depois: ${esc(after.name)}</p>` : ''}</div><strong>${G.total(p)}<small>pontos</small></strong></div>
   <div class="board">${G.houses(game.rules).map((h) => houseButton(p, h)).join('')}</div>
+  ${trio ? `<div class="side score live" style="--n:${n}">${scoreTable(true, false)}</div>` : ''}
   <button class="btn values" data-act="values">Quanto vale?</button></div>
   <div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="board">Placar ao vivo</button><button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button></div></div>`;
 }
 
 const wideTable = matchMedia('(orientation:landscape) and (max-height:620px)');
-wideTable.addEventListener('change', () => { if (game) render(); });
+const sideRoom = matchMedia('(min-width:560px) and (orientation:landscape)');
+[wideTable, sideRoom].forEach((m) => m.addEventListener('change', () => { if (game) render(); }));
 
 /** Tabela com todos. Durante a partida ela também marca: a coluna da vez tem as casas livres tocáveis. */
-function boardView() {
+function scoreTable(readOnly, flip) {
   const ps = game.players;
   const now = game.ended ? null : G.current(game);
   const best = Math.max(...G.active(game).map(G.total));
   const col = (p, extra = '') => `class="${[p.out && 'gone', p === now && 'now', extra].filter(Boolean).join(' ')}"`;
   const cell = (p, h) => {
     const v = p.scores[h];
-    if (WATCH) return v === undefined ? '' : `<div class="val ${v ? '' : 'zero'}" ${tint(p.monster)}>${points(v)}</div>`;
+    if (readOnly) return v === undefined ? '' : `<div class="val ${v ? '' : 'zero'}" ${tint(p.monster)}>${points(v)}</div>`;
     if (v !== undefined) return `<button class="${v ? '' : 'zero'}" ${tint(p.monster)} data-act="fix" data-id="${p.id}" data-h="${h}" aria-label="Corrigir ${houseName(h)} de ${esc(p.name)}: ${v}">${points(v)}</button>`;
     return p === now ? `<button class="free" data-act="house" data-h="${h}" aria-label="Marcar ${houseName(h)} para ${esc(p.name)}">+</button>` : '';
   };
   const label = (h) => {
     const text = G.isNumber(h) ? `${die(h[1])}<span class="sr">${houseName(h)}</span>` : SHORT[h];
-    return now && !WATCH && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : now && !WATCH ? `<div class="used">${text}</div>` : text;
+    return now && !readOnly && !G.isFilled(now, h) ? `<button data-act="house" data-h="${h}">${text}</button>` : now && !readOnly ? `<div class="used">${text}</div>` : text;
   };
   const who = (p) => `<button data-act="peek" data-id="${p.id}" aria-label="Ver ${esc(p.name)}">${face(p.monster)}<span>${esc(p.name)}</span></button>`;
   const sum = (p) => `<td ${col(p, `sum-cell ${!p.out && best > 0 && G.total(p) === best ? 'best' : ''}`)}>${G.total(p)}</td>`;
@@ -317,8 +321,13 @@ function boardView() {
   // Deitado falta altura e sobra largura: jogadores viram linhas e casas viram colunas.
   const flipped = `<table class="flip" style="--n:${ps.length}"><thead><tr><th><span class="sr">Jogador</span></th>${list.map((h) => `<th>${label(h)}</th>`).join('')}<th>Total</th></tr></thead>
   <tbody>${ps.map((p) => `<tr><th ${col(p)}>${who(p)}</th>${list.map((h) => `<td ${col(p)}>${cell(p, h)}</td>`).join('')}${sum(p)}</tr>`).join('')}</tbody></table>`;
+  return flip ? flipped : upright;
+}
+
+function boardView() {
+  const now = game.ended ? null : G.current(game);
   return `<div class="wrap score ${now || WATCH ? 'live' : ''}">${now ? `<div class="turn">${face(now.monster)}<div><p>É a vez de</p><h1>${esc(now.name)}</h1></div><strong>${G.total(now)}<small>pontos</small></strong></div>` : WATCH ? `<div class="turn">${face(G.winners(game)[0].monster, 'happy')}<div><p>Fim da partida</p><h1>${esc(winnerNames())} ${G.winners(game).length > 1 ? 'venceram!' : 'venceu!'}</h1></div></div>` : '<h2 class="sr">Placar</h2>'}
-  ${wideTable.matches ? flipped : upright}
+  ${scoreTable(!!WATCH, wideTable.matches)}
   <p class="note">${WATCH ? 'Toque em um jogador para ver o que falta.' : now ? 'Toque no + para marcar ou em um número para corrigir.' : 'Errou? Toque no número para corrigir.'}</p></div>
   ${WATCH ? watchBar() : `<div class="bar"><div><button class="btn" data-act="undo" ${game.history.length ? '' : 'disabled'}>${ICON.undo}Desfazer</button><button class="btn" data-act="close-board">${now ? (race ? 'Corrida' : 'Cartela') : 'Voltar'}</button>${now ? `<button class="btn icon" data-act="menu" aria-label="Menu">${ICON.menu}</button>` : ''}</div></div>`}`;
 }
@@ -404,7 +413,7 @@ const SHEETS = {
     const last = !game.ended && G.active(game).length === 2;
     return `${head(`${esc(p.name)} vai sair?`, last ? 'Só sobra uma pessoa, então a partida acaba.' : 'Os outros continuam jogando.', p.monster)}<button class="btn danger" data-act="leave">Sim, sair da partida</button><button class="btn" data-act="close">Não, continuar</button>`;
   },
-  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="race">${race ? 'Trocar a corrida pela faixa de nomes' : 'Mostrar a corrida'}</button><button class="btn" data-act="motion">${motion ? 'Desligar as animações' : 'Ligar as animações'}</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
+  menu: () => `${head('Menu', 'Alguém vai sair? Toque no personagem dele, no topo.')}<button class="btn" data-act="share">Link para acompanhar${share ? ' (ligado)' : ''}</button><button class="btn" data-act="values">Quanto vale cada casa?</button><button class="btn" data-act="race">${race ? 'Trocar a corrida pela faixa de nomes' : 'Mostrar a corrida'}</button>${sideRoom.matches ? `<button class="btn" data-act="side">${side ? 'Esconder o placar ao lado' : 'Mostrar o placar ao lado'}</button>` : ''}<button class="btn" data-act="motion">${motion ? 'Desligar as animações' : 'Ligar as animações'}</button><button class="btn" data-act="mute">${muted ? 'Ligar o som' : 'Desligar o som'}</button>${newVersion ? '<button class="btn" data-act="refresh">Atualizar o app agora</button>' : ''}<button class="btn danger" data-act="quit">Encerrar a partida</button><p class="version">Versão ${VERSION}</p>`,
   quit: () => `${head('Encerrar a partida?', 'As marcações serão apagadas e ninguém ganha.')}<button class="btn danger" data-act="quit-yes">Sim, encerrar</button><button class="btn" data-act="close">Não, continuar</button>`,
   forget: ({ id }) => `${head(`Apagar ${esc(byId(id).name)}?`, 'O nome e as vitórias serão apagados deste aparelho.', byId(id).monster)}<button class="btn danger" data-act="forget-yes">Sim, apagar</button><button class="btn" data-act="close">Não</button>`,
   person: (s) => `<form class="sheet" style="padding:0" data-form="person">${head(s.id ? 'Mudar jogador' : 'Novo jogador')}
@@ -709,6 +718,7 @@ const ACTIONS = {
   menu: () => open('menu'),
   refresh: () => location.reload(),
   mute: () => { muted = !muted; save(); close(); SOUND.mark(); pop(muted ? 'Som desligado' : 'Som ligado', 'msg'); },
+  side: () => { side = !side; live = false; sheet = null; save(); render(); },
   race: () => { race = !race; live = false; sheet = null; save(); render(); scrollTo(0, 0); },
   motion: () => { motion = !motion; sheet = null; save(); render(); pop(motion ? 'Animações ligadas' : 'Animações desligadas', 'msg'); },
   quit: () => open('quit'), 'quit-yes': () => { closeGame(); save(); render(); scrollTo(0, 0); },

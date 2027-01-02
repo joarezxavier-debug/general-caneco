@@ -355,3 +355,31 @@ td .bomb,.val .bomb{width:min(30px,80%);height:auto;aspect-ratio:1;opacity:.85}
 .flip tbody th span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flip td .bomb,.flip .val .bomb{width:min(34px,calc(50vh/(var(--n) + 1)))}
 .flip td.sum-cell{background:var(--ink);color:#fff;font-size:var(--f);font-weight:700}.flip td.sum-cell.best{background:var(--red)}
+
+/* deitado: corrida, casas e placar, um terço cada */
+.play.trio{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:clamp(8px,1.1vw,16px);padding-left:max(clamp(8px,1.1vw,16px),env(safe-area-inset-left));padding-right:max(clamp(8px,1.1vw,16px),env(safe-area-inset-right))}
+.trio .values{display:none}.trio .board{grid-area:1/2/4/3}.trio .race,.trio .strip{grid-row:2/4}
+.side{grid-area:1/3/4/4;min-height:0;--s:min(4vh,calc(12.2vw/var(--n)),30px)}
+.score.side table{--f:var(--s)!important;height:100%;padding:2px;border-spacing:clamp(1px,.3vh,2px);border-radius:14px}
+.side *{line-height:1}
+.side th:first-child{width:clamp(28px,4.2vw,60px)!important}
+.side td,.side .val{min-height:0;height:8px!important;border-radius:5px}.side .val{height:100%!important;font-size:var(--s)}
+.side thead button{min-height:0;padding:2px 0;font-size:clamp(8px,calc(var(--s)*.72),15px)!important;border-radius:5px}
+.side thead i{width:min(5.4vh,38px)!important;height:min(5.4vh,38px)!important;margin-bottom:2px}
+.side tbody th,.side tfoot th{font-size:clamp(9px,1.15vw,15px)!important}
+.side tbody th i{width:min(4vh,30px)!important;height:min(4vh,30px)!important}
+.side tfoot td{height:min(6vh,44px)!important}
+.side .val .bomb{width:min(3.6vh,80%,28px)}
+.side td.now:empty{box-shadow:inset 0 0 0 1px var(--yes2)}
+@media(max-height:620px){
+  .trio .house.wide:not(.full){flex-direction:column;gap:2px;font-size:clamp(13px,1.7vw,18px)}
+  .trio .house .dice i{width:min(4.4vh,1.9vw);height:min(4.4vh,1.9vw)}
+  .trio .house>i{width:min(9.5vh,4.6vw);height:min(9.5vh,4.6vw)}.trio .house.done>i{width:min(7vh,3.4vw);height:min(7vh,3.4vw)}
+  .trio .house b{font-size:clamp(18px,5.4vh,30px)}.trio .house.done{gap:4px}
+  .trio .house.wide.done{display:flex;flex-direction:row;gap:5px}.trio .house.wide.done:not(.full) .dice{display:none}
+  .trio .lane{grid-template-columns:clamp(54px,27%,110px) minmax(0,1fr) auto;padding:0 6px;font-size:clamp(12px,1.6vw,16px)}
+  .trio .turn strong small{display:none}
+}
+@media(max-height:620px) and (max-width:720px){.trio .house,.trio .house.wide{padding-inline:2px}}
+.side tbody tr{height:7.4%}
+@media(min-height:621px){.trio .house:not(.done) .dice i{width:min(4vh,2.1vw);height:min(4vh,2.1vw)}.trio .house .dice{gap:2px}}
